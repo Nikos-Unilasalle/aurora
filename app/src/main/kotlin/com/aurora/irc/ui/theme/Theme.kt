@@ -25,11 +25,22 @@ private val AuroraDarkColors = darkColorScheme(
 )
 
 private val AuroraLightColors = lightColorScheme(
-    primary = Color(0xFF00897B),
-    secondary = Color(0xFF5B4FE0),
-    tertiary = Color(0xFFD81B60),
-    background = AuroraSurfaceLight,
+    primary = AuroraTealLight,
+    onPrimary = Color.White,
+    primaryContainer = PastelMint,
+    onPrimaryContainer = Color(0xFF00443C),
+    secondary = AuroraVioletLight,
+    onSecondary = Color.White,
+    secondaryContainer = PastelLilac,
+    onSecondaryContainer = Color(0xFF2A2160),
+    tertiary = AuroraPinkLight,
+    onTertiary = Color.White,
+    tertiaryContainer = PastelRose,
+    onTertiaryContainer = Color(0xFF5C1130),
+    background = AuroraBgLight,
     surface = Color.White,
+    surfaceVariant = AuroraSurfaceVariantLight,
+    onSurfaceVariant = Color(0xFF3E3A4E),
 )
 
 /**

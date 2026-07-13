@@ -11,11 +11,20 @@ import kotlin.math.abs
  * background. Pure function — safe to call inline while rendering.
  */
 fun nickColor(nick: String, darkTheme: Boolean): Color {
-    val hue = (abs(nick.lowercase().hashCode()) % 360).toFloat()
+    val hue = nickHue(nick)
     val saturation = if (darkTheme) 0.55f else 0.65f
-    val lightness = if (darkTheme) 0.70f else 0.42f
+    val lightness = if (darkTheme) 0.70f else 0.38f
     return hslToColor(hue, saturation, lightness)
 }
+
+/** Soft pastel of the nick's hue — bubble background in the light theme. */
+fun nickPastel(nick: String): Color = hslToColor(nickHue(nick), 0.75f, 0.92f)
+
+/** Slightly deeper pastel for the bubble's border/edge accent. */
+fun nickPastelEdge(nick: String): Color = hslToColor(nickHue(nick), 0.65f, 0.82f)
+
+private fun nickHue(nick: String): Float =
+    (abs(nick.lowercase().hashCode()) % 360).toFloat()
 
 private fun hslToColor(h: Float, s: Float, l: Float): Color {
     val c = (1f - abs(2f * l - 1f)) * s

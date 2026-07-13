@@ -4,48 +4,43 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.remember
-import com.aurora.irc.ui.chat.ChatLine
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aurora.irc.net.ChatViewModel
+import com.aurora.irc.net.Phase
 import com.aurora.irc.ui.chat.ChatScreen
+import com.aurora.irc.ui.connect.ConnectScreen
 import com.aurora.irc.ui.theme.AuroraTheme
-import java.time.Instant
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val dark = isSystemInDarkTheme()
-            AuroraTheme(darkTheme = dark) {
-                val lines = remember { mutableStateListOf(*sampleLines().toTypedArray()) }
-                ChatScreen(
-                    channel = "#aurora",
-                    lines = lines,
-                    typingNicks = listOf("nova"),
-                    darkTheme = dark,
-                    onSend = { text ->
-                        lines.add(
-                            ChatLine(
-                                id = (lines.maxOfOrNull { it.id } ?: 0L) + 1,
-                                sender = "you",
-                                text = text,
-                                at = Instant.now(),
-                                isSelf = true,
-                            ),
-                        )
-                    },
-                )
+            // Aurora leads with its bright multicolor light theme; dynamic
+            // Material You and dark mode become user options later.
+            AuroraTheme(darkTheme = false, dynamicColor = false) {
+                AuroraApp()
             }
         }
     }
 }
 
-private fun sampleLines(): List<ChatLine> = listOf(
-    ChatLine(0, "system", "You joined #aurora", Instant.now(), isSystem = true),
-    ChatLine(1, "nova", "hey! welcome to Aurora ✨", Instant.now(), isSelf = false),
-    ChatLine(2, "quark", "finally an IRC client that doesn't look like 1998", Instant.now()),
-    ChatLine(3, "you", "the dynamic color is wild, it matches my wallpaper", Instant.now(), isSelf = true),
-    ChatLine(4, "nova", "waves", Instant.now(), isAction = true),
-)
+@Composable
+private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
+    val state by viewModel.ui.collectAsState()
+
+    when (state.phase) {
+        Phase.CONNECT_FORM -> ConnectScreen(
+            isConnecting = state.connection == ConnectionState.CONNECTING,
+            onConnect = viewModel::connect,
+        )
+        Phase.CHAT -> ChatScreen(
+            state = state,
+            onSend = viewModel::send,
+            onSelectTarget = viewModel::selectTarget,
+        )
+    }
+}
