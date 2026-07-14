@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [MessageEntity::class], version = 1, exportSchema = false)
+@Database(entities = [MessageEntity::class], version = 2, exportSchema = false)
 abstract class AuroraDb : RoomDatabase() {
 
     abstract fun messages(): MessageDao
@@ -19,7 +19,11 @@ abstract class AuroraDb : RoomDatabase() {
                     context.applicationContext,
                     AuroraDb::class.java,
                     "aurora.db",
-                ).build().also { instance = it }
+                )
+                    // Pre-1.0: schema changes rebuild the DB (history is a cache).
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

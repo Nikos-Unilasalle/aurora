@@ -9,7 +9,12 @@ import java.time.Instant
 /** One persisted chat line. System lines (joins/parts) are not stored. */
 @Entity(
     tableName = "messages",
-    indices = [Index("target", "at")],
+    indices = [
+        Index("target", "at"),
+        // Replayed history (IRCv3 chathistory) is inserted with IGNORE, so an
+        // already-stored line never duplicates in the DB.
+        Index(value = ["target", "at", "sender", "text"], unique = true),
+    ],
 )
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

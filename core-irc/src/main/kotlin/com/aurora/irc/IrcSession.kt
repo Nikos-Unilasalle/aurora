@@ -29,6 +29,9 @@ class IrcSession(
     /** The set of IRCv3 capabilities the server confirmed for this session. */
     val activeCaps: Set<String> get() = enabledCaps.toSet()
 
+    /** True when the server (usually a bouncer or ergo) can replay history. */
+    val supportsChatHistory: Boolean get() = "draft/chathistory" in enabledCaps
+
     /**
      * Connect, negotiate, register, and stream events until disconnect.
      * Cold flow — the connection opens when collection begins.
@@ -73,6 +76,17 @@ class IrcSession(
     suspend fun changeNick(nick: String) = connection.sendRaw("NICK $nick")
 
     suspend fun quit(reason: String = "Aurora") = connection.sendRaw("QUIT :$reason")
+
+    /**
+     * Ask the server to replay the last [limit] messages of [target]
+     * (IRCv3 draft/chathistory). Replayed PRIVMSGs flow through [events]
+     * like live ones, carrying their original server-time timestamps.
+     * No-op when the server doesn't support it.
+     */
+    suspend fun requestHistory(target: String, limit: Int = 50) {
+        if (!supportsChatHistory) return
+        connection.sendRaw("CHATHISTORY LATEST $target * $limit")
+    }
 
     /** Announce typing state via the IRCv3 +typing client tag (no-op if unsupported). */
     suspend fun sendTyping(target: String, state: TypingState) {

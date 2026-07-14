@@ -47,6 +47,8 @@ object IrcRepository {
     private const val BACKOFF_MAX_MS = 30_000L
     private const val HISTORY_LOAD_LIMIT = 200
     private const val HISTORY_RETENTION_MS = 30L * 24 * 60 * 60 * 1000 // 30 days
+    private const val CHATHISTORY_FETCH = 50
+    private const val DEDUP_WINDOW_SEC = 2L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -69,6 +71,7 @@ object IrcRepository {
 
     @Volatile private var dao: MessageDao? = null
     @Volatile private var connectedAtMs: Long = 0
+    @Volatile private var hadSession = false
     private val historyLoaded: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     // --- Public API -----------------------------------------------------------
@@ -110,6 +113,7 @@ object IrcRepository {
         scope.launch { runCatching { session?.quit("Aurora — bye") } }
         connectJob?.cancel()
         historyLoaded.clear()
+        hadSession = false
         _ui.update {
             ChatUiState() // Fresh state: back to the connect form, history dropped.
         }
@@ -185,26 +189,31 @@ object IrcRepository {
 
             is IrcEvent.Registered -> {
                 backoffMs = BACKOFF_START_MS
+                val isReconnect = hadSession
+                hadSession = true
                 _ui.update { it.copy(connection = ConnectionState.CONNECTED, nick = event.nick) }
                 appendSystem(_ui.value.currentTarget, "connected to $HOST as ${event.nick}")
+                if (isReconnect) requestMissedHistory()
             }
 
             is IrcEvent.ChatMessage -> {
-                appendLine(
-                    event.target,
-                    ChatLine(
-                        id = nextId.getAndIncrement(),
-                        sender = event.sender,
-                        text = event.text,
-                        at = event.at,
-                        isSelf = event.isSelf,
-                        isAction = event.isAction,
-                        isNotice = event.isNotice,
-                    ),
+                val line = ChatLine(
+                    id = nextId.getAndIncrement(),
+                    sender = event.sender,
+                    text = event.text,
+                    at = event.at,
+                    isSelf = event.isSelf,
+                    isAction = event.isAction,
+                    isNotice = event.isNotice,
                 )
+                // Replayed history (chathistory) overlaps what we already
+                // show; drop near-identical lines instead of doubling them.
+                if (!isDuplicate(event.target, line)) {
+                    appendLine(event.target, line)
+                    maybeEmitMention(event)
+                }
                 clearTyping(event.target, event.sender)
                 ensureTarget(event.target)
-                maybeEmitMention(event)
             }
 
             is IrcEvent.Joined -> {
@@ -309,10 +318,35 @@ object IrcRepository {
         )
     }
 
+    /** After a reconnect, ask the server to replay what we missed. */
+    private fun requestMissedHistory() {
+        val s = session ?: return
+        if (!s.supportsChatHistory) return
+        val channels = _ui.value.targets.filter { it.startsWith("#") }
+        scope.launch {
+            channels.forEach { channel ->
+                runCatching { s.requestHistory(channel, CHATHISTORY_FETCH) }
+            }
+        }
+    }
+
+    /** Same sender + text within [DEDUP_WINDOW_SEC] of an existing line. */
+    private fun isDuplicate(target: String, line: ChatLine): Boolean =
+        _ui.value.linesByTarget[target].orEmpty().any { existing ->
+            !existing.isSystem &&
+                existing.sender == line.sender &&
+                existing.text == line.text &&
+                kotlin.math.abs(existing.at.epochSecond - line.at.epochSecond) <= DEDUP_WINDOW_SEC
+        }
+
     private fun appendLine(target: String, line: ChatLine) {
         _ui.update { state ->
             val existing = state.linesByTarget[target].orEmpty()
-            val appended = (existing + line).takeLast(MAX_LINES_PER_TARGET)
+            // Replayed history can arrive out of order; keep chronology
+            // (stable sort: equal timestamps preserve arrival order).
+            val appended = (existing + line)
+                .sortedBy { it.at }
+                .takeLast(MAX_LINES_PER_TARGET)
             state.copy(linesByTarget = state.linesByTarget + (target to appended))
         }
         persist(target, line)

@@ -2,12 +2,13 @@ package com.aurora.irc.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
 @Dao
 interface MessageDao {
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(message: MessageEntity)
 
     /** Most recent lines of a conversation strictly before [before] (epoch ms). */
