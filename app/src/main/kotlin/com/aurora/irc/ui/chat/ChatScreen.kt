@@ -34,12 +34,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +73,7 @@ fun ChatScreen(
     onToggleReaction: (target: String, msgid: String, emoji: String) -> Unit,
     onSetTopic: (channel: String, topic: String) -> Unit,
     onTyping: (com.aurora.irc.TypingState) -> Unit,
+    onErrorShown: () -> Unit,
     unreadMentions: Int = 0,
     hasDigest: Boolean = false,
     focusText: String? = null,
@@ -82,6 +86,15 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val isChannel = state.currentTarget?.startsWith("#") == true
     var menuOpen by remember { mutableStateOf(false) }
+    val snackbarHost = remember { SnackbarHostState() }
+
+    // Surface server/send errors as a transient snackbar, then clear.
+    LaunchedEffect(state.lastError) {
+        state.lastError?.let {
+            snackbarHost.showSnackbar(it)
+            onErrorShown()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -103,6 +116,7 @@ fun ChatScreen(
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHost) },
             topBar = {
                 Column {
                     TopAppBar(

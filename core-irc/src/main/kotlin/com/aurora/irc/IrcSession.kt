@@ -142,6 +142,8 @@ class IrcSession(
             "JOIN" -> emitJoin(msg, at, emit)
             "PART" -> emitPart(msg, at, emit)
             "QUIT" -> emit(IrcEvent.Quit(nickOf(msg), msg.trailing, at))
+            "KICK" -> emitKick(msg, at, emit)
+            "INVITE" -> emitInvite(msg, at, emit)
             "NICK" -> handleNick(msg, at, emit)
             "TOPIC" -> msg.trailing?.let { emit(IrcEvent.Topic(msg.params.first(), it, at)) }
             "TAGMSG" -> handleTagmsg(msg, at, emit)
@@ -251,6 +253,28 @@ class IrcSession(
         val channel = msg.params.firstOrNull() ?: return
         val nick = nickOf(msg)
         emit(IrcEvent.Parted(channel, nick, msg.trailing, nick.equals(currentNick, true), at))
+    }
+
+    private fun emitKick(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        // KICK <channel> <target> [:reason]
+        val channel = msg.params.getOrNull(0) ?: return
+        val target = msg.params.getOrNull(1) ?: return
+        emit(
+            IrcEvent.Kicked(
+                channel = channel,
+                target = target,
+                by = nickOf(msg),
+                reason = msg.trailing,
+                isSelf = target.equals(currentNick, true),
+                at = at,
+            ),
+        )
+    }
+
+    private fun emitInvite(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        // INVITE <nick> <channel> — channel may be the last param or trailing.
+        val channel = msg.params.getOrNull(1) ?: msg.trailing ?: return
+        emit(IrcEvent.Invited(channel, nickOf(msg), at))
     }
 
     private fun handleNick(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {

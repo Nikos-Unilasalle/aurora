@@ -109,6 +109,10 @@ object IrcRepository {
         _digest.value = emptyList()
     }
 
+    fun clearError() {
+        if (_ui.value.lastError != null) _ui.update { it.copy(lastError = null) }
+    }
+
     private val nextId = AtomicLong(0)
 
     @Volatile private var session: IrcSession? = null
@@ -423,6 +427,26 @@ object IrcRepository {
                     clearTyping(t, event.nick)
                     removeMember(t, event.nick)
                 }
+            }
+
+            is IrcEvent.Kicked -> {
+                val reason = event.reason?.let { " ($it)" }.orEmpty()
+                if (event.isSelf) {
+                    appendSystem(event.channel, "you were kicked by ${event.by}$reason")
+                    _ui.update {
+                        it.copy(membersByTarget = it.membersByTarget - event.channel)
+                    }
+                } else {
+                    appendSystem(event.channel, "${event.target} was kicked by ${event.by}$reason")
+                    removeMember(event.channel, event.target)
+                }
+            }
+
+            is IrcEvent.Invited -> {
+                appendSystem(
+                    _ui.value.currentTarget,
+                    "${event.by} invited you to ${event.channel}",
+                )
             }
 
             is IrcEvent.NickChanged -> {

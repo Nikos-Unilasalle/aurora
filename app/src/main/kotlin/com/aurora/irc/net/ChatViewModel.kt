@@ -52,4 +52,5 @@ class ChatViewModel : ViewModel() {
 
     fun markAllMentionsRead() = IrcRepository.markAllMentionsRead()
     fun clearDigest() = IrcRepository.clearDigest()
+    fun clearError() = IrcRepository.clearError()
 }

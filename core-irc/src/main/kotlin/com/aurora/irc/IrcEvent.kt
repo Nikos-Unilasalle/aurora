@@ -46,6 +46,19 @@ sealed interface IrcEvent {
 
     data class Joined(val channel: String, val nick: String, val isSelf: Boolean, override val at: Instant) : IrcEvent
     data class Parted(val channel: String, val nick: String, val reason: String?, val isSelf: Boolean, override val at: Instant) : IrcEvent
+
+    /** Someone (possibly us) was kicked from a channel. */
+    data class Kicked(
+        val channel: String,
+        val target: String,
+        val by: String,
+        val reason: String?,
+        val isSelf: Boolean,
+        override val at: Instant,
+    ) : IrcEvent
+
+    /** We were invited to a channel. */
+    data class Invited(val channel: String, val by: String, override val at: Instant) : IrcEvent
     data class Quit(val nick: String, val reason: String?, override val at: Instant) : IrcEvent
     data class NickChanged(val from: String, val to: String, override val at: Instant) : IrcEvent
     data class Names(val channel: String, val nicks: List<String>, override val at: Instant) : IrcEvent

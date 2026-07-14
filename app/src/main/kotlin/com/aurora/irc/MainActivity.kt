@@ -215,6 +215,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onToggleReaction = viewModel::toggleReaction,
                 onSetTopic = viewModel::setTopic,
                 onTyping = viewModel::sendTyping,
+                onErrorShown = viewModel::clearError,
                 unreadMentions = unreadMentions,
                 hasDigest = digest.isNotEmpty(),
                 focusText = focus?.takeIf { it.first == state.currentTarget }?.second,
