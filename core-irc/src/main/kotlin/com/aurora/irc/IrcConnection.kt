@@ -12,6 +12,7 @@ import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.SocketFactory
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -28,6 +29,10 @@ class IrcConnection(
     private companion object {
         const val CRLF = "\r\n"
         const val CONNECT_TIMEOUT_MS = 15_000
+        // Read timeout: a half-open socket (mobile network drop, silent server
+        // death) would otherwise block readLine forever and never reconnect.
+        // Servers PING well within this, so no traffic for this long = dead link.
+        const val READ_TIMEOUT_MS = 240_000
         // 512-byte classic limit + 8191 bytes of tags per IRCv3.
         const val MAX_LINE = 8703
     }
@@ -37,15 +42,47 @@ class IrcConnection(
     @Volatile private var writer: BufferedWriter? = null
     private val writeLock = Any()
 
-    /** Open the socket and TLS session. Suspends on [Dispatchers.IO]. */
+    /** Open the socket and (when configured) the verified TLS session. */
     suspend fun connect() = withContext(Dispatchers.IO) {
-        val factory = socketFactory
-            ?: if (config.useTls) SSLSocketFactory.getDefault() else SocketFactory.getDefault()
-        val sock = factory.createSocket()
-        sock.connect(InetSocketAddress(config.host, config.port), CONNECT_TIMEOUT_MS)
+        // When a SocketFactory is injected (tests), use it as-is with no TLS
+        // layering. Otherwise: connect a plain socket with a timeout, then wrap
+        // it in TLS so we get both timeout control and hostname verification.
+        val injected = socketFactory
+        val sock: Socket = if (injected != null) {
+            injected.createSocket().apply {
+                keepAlive = true
+                connect(InetSocketAddress(config.host, config.port), CONNECT_TIMEOUT_MS)
+            }
+        } else {
+            val plain = Socket().apply {
+                keepAlive = true
+                connect(InetSocketAddress(config.host, config.port), CONNECT_TIMEOUT_MS)
+            }
+            if (config.useTls) upgradeToTls(plain) else plain
+        }
+        sock.soTimeout = READ_TIMEOUT_MS
+
         socket = sock
         reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
         writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
+    }
+
+    /**
+     * Layer TLS over a connected [plain] socket with RFC 6125 hostname
+     * verification (SNI + endpoint identification). Without endpoint
+     * identification, SSLSocket validates the certificate chain but accepts a
+     * valid cert issued for *any* host — a MITM. Handshake fails on mismatch.
+     */
+    private fun upgradeToTls(plain: Socket): SSLSocket {
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        // createSocket(socket, host, port, autoClose) sets the peer host used
+        // for SNI and certificate hostname matching.
+        val ssl = factory.createSocket(plain, config.host, config.port, true) as SSLSocket
+        ssl.sslParameters = ssl.sslParameters.apply {
+            endpointIdentificationAlgorithm = "HTTPS"
+        }
+        ssl.startHandshake()
+        return ssl
     }
 
     /**

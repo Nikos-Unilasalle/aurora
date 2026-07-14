@@ -423,11 +423,17 @@ private fun MessageInput(
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var completion by remember { mutableStateOf<Completion?>(null) }
+    var lastActiveSentMs by remember { mutableStateOf(0L) }
 
-    // IRCv3 +typing: ACTIVE on edit, DONE after a 4s idle gap or on send.
+    // IRCv3 +typing: throttle ACTIVE to at most once per 3s (a TAGMSG per
+    // keystroke would risk a flood kick); DONE fires 4s after the last edit.
     LaunchedEffect(text) {
         if (text.isBlank() || text.startsWith("/")) return@LaunchedEffect
-        onTyping(TypingState.ACTIVE)
+        val now = System.currentTimeMillis()
+        if (now - lastActiveSentMs > 3000) {
+            onTyping(TypingState.ACTIVE)
+            lastActiveSentMs = now
+        }
         kotlinx.coroutines.delay(4000)
         onTyping(TypingState.DONE)
     }
@@ -529,6 +535,7 @@ private fun MessageInput(
                     if (trimmed.isNotEmpty()) {
                         onSend(trimmed)
                         onTyping(TypingState.DONE)
+                        lastActiveSentMs = 0L
                         text = ""
                         completion = null
                     }
