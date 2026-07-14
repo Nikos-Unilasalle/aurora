@@ -621,10 +621,11 @@ object IrcRepository {
     private fun appendLine(target: String, line: ChatLine) {
         _ui.update { state ->
             val existing = state.linesByTarget[target].orEmpty()
-            // Replayed history can arrive out of order; keep chronology
-            // (stable sort: equal timestamps preserve arrival order).
-            val appended = (existing + line)
-                .sortedBy { it.at }
+            // Live messages arrive in order (append is O(1)); only replayed
+            // history can land out of order, and only then do we sort.
+            val inOrder = existing.isEmpty() || !line.at.isBefore(existing.last().at)
+            val merged = existing + line
+            val appended = (if (inOrder) merged else merged.sortedBy { it.at })
                 .takeLast(MAX_LINES_PER_TARGET)
             state.copy(linesByTarget = state.linesByTarget + (target to appended))
         }

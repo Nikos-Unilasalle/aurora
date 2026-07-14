@@ -3,7 +3,7 @@ package com.aurora.irc.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -170,7 +171,6 @@ private fun UnreadDivider() {
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     line: ChatLine,
@@ -217,7 +217,12 @@ private fun MessageBubble(
                     else Brush.linearGradient(listOf(nickPastel(line.sender), nickPastel(line.sender))),
                 shape = shape,
             )
-            .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })
+            // pointerInput (not clickable) so a tap on a link or image is
+            // consumed by that child first; only long-press on the bubble opens
+            // the menu, and there's no ripple swallowing child taps.
+            .pointerInput(line.id) {
+                detectTapGestures(onLongPress = { menuOpen = true })
+            }
         val textColor = if (line.isSelf) Color.White else InkOnPastel
         val linkColor = if (line.isSelf) Color.White else AuroraVioletLight
 

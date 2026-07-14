@@ -311,9 +311,21 @@ class IrcSession(
         emit(IrcEvent.Names(channel, nicks, at))
     }
 
+    private var nickAttempt = 0
+
     private suspend fun handleNickInUse(emit: (IrcEvent) -> Unit, at: Instant) {
         if (registered) return
-        currentNick = "${config.nick}_"
+        nickAttempt++
+        if (nickAttempt > MAX_NICK_ATTEMPTS) {
+            emit(IrcEvent.ServerError("nickname unavailable after $MAX_NICK_ATTEMPTS tries", at))
+            return
+        }
+        // Grow a distinct candidate each try: nick_, nick__, then nick_3…
+        currentNick = when (nickAttempt) {
+            1 -> "${config.nick}_"
+            2 -> "${config.nick}__"
+            else -> "${config.nick}_$nickAttempt"
+        }
         connection.sendRaw("NICK $currentNick")
     }
 
@@ -385,6 +397,7 @@ class IrcSession(
         const val RPL_MOTD = "372"
         const val RPL_ENDOFMOTD = "376"
         const val ERR_NICKNAMEINUSE = "433"
+        const val MAX_NICK_ATTEMPTS = 5
         const val SASL_LOGGED_IN = "900"
         const val SASL_SUCCESS = "903"
         const val SASL_FAILED = "904"
