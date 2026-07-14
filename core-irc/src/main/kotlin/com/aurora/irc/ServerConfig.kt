@@ -34,6 +34,8 @@ data class ServerConfig(
             "labeled-response",
             "draft/chathistory",
             "draft/message-tags",
+            "draft/react",
+            "draft/reply",
         )
     }
 }

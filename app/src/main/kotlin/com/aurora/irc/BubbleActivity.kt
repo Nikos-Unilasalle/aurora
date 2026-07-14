@@ -74,9 +74,12 @@ private fun BubbleConversation(target: String, showImagePreviews: Boolean) {
             ConversationView(
                 lines = state.linesByTarget[target].orEmpty(),
                 enabled = state.connection == ConnectionState.CONNECTED,
-                onSend = { text -> IrcRepository.sendTo(target, text) },
+                onSend = { text, replyTo -> IrcRepository.sendTo(target, text, replyTo = replyTo) },
                 showImagePreviews = showImagePreviews,
                 nickSuggestions = state.membersByTarget[target].orEmpty().map { it.nick },
+                onToggleReaction = { msgid, emoji ->
+                    IrcRepository.toggleReaction(target, msgid, emoji)
+                },
             )
         }
     }

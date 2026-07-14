@@ -1,6 +1,7 @@
 package com.aurora.irc.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MoreVert
@@ -31,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -54,7 +58,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     state: ChatUiState,
-    onSend: (String) -> Unit,
+    onSend: (text: String, replyTo: String?) -> Unit,
     onSelectTarget: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenChannels: () -> Unit,
@@ -63,6 +67,8 @@ fun ChatScreen(
     onOpenDigest: () -> Unit,
     onOpenGallery: () -> Unit,
     onWhois: (String) -> Unit,
+    onToggleReaction: (target: String, msgid: String, emoji: String) -> Unit,
+    onSetTopic: (channel: String, topic: String) -> Unit,
     unreadMentions: Int = 0,
     hasDigest: Boolean = false,
     modifier: Modifier = Modifier,
@@ -140,6 +146,13 @@ fun ChatScreen(
                     if (state.targets.size > 1) {
                         TargetChips(state, onSelectTarget)
                     }
+                    if (isChannel && state.currentTopic != null) {
+                        TopicBanner(
+                            channel = state.currentTarget.orEmpty(),
+                            topic = state.currentTopic.orEmpty(),
+                            onSetTopic = onSetTopic,
+                        )
+                    }
                 }
             },
         ) { padding ->
@@ -150,7 +163,63 @@ fun ChatScreen(
                 modifier = Modifier.padding(padding),
                 showImagePreviews = showImagePreviews,
                 nickSuggestions = state.currentMembers.map { it.nick },
+                firstUnreadId = state.currentTarget?.let { state.firstUnreadId(it) },
+                onToggleReaction = { msgid, emoji ->
+                    state.currentTarget?.let { onToggleReaction(it, msgid, emoji) }
+                },
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TopicBanner(
+    channel: String,
+    topic: String,
+    onSetTopic: (String, String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember(topic) { mutableStateOf(topic) }
+
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            if (editing) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Sujet") },
+                    singleLine = false,
+                )
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.TextButton(onClick = { editing = false; draft = topic }) {
+                        Text("Annuler")
+                    }
+                    androidx.compose.material3.TextButton(onClick = {
+                        onSetTopic(channel, draft.trim()); editing = false
+                    }) { Text("Enregistrer") }
+                }
+            } else {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(
+                        topic,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).clickable { expanded = !expanded },
+                    )
+                    IconButton(onClick = { editing = true }) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Modifier le sujet",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -90,6 +90,11 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
         viewModel.whois.collect { whois = it }
     }
 
+    // Push highlight keywords into the repository so mentions honor them.
+    LaunchedEffect(prefs.highlightKeywords) {
+        IrcRepository.highlightKeywords = prefs.highlightKeywords
+    }
+
     val darkTheme = when (prefs.theme) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
@@ -123,6 +128,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onAmoledChange = PrefsRepository::setAmoled,
                 onDynamicColorChange = PrefsRepository::setDynamicColor,
                 onImagePreviewsChange = PrefsRepository::setImagePreviews,
+                onHighlightsChange = PrefsRepository::setHighlightKeywords,
                 onDisconnect = {
                     viewModel.disconnect()
                     route = Route.CHAT
@@ -144,8 +150,18 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
             route == Route.SEARCH -> SearchScreen(
                 onBack = { route = Route.CHAT },
                 onSearch = viewModel::searchMessages,
+                channels = channelList.items.map { it.channel to it.users },
+                nicks = state.membersByTarget.values.flatten().map { it.nick }.distinct(),
                 onOpenResult = { result ->
                     viewModel.openConversation(result.target)
+                    route = Route.CHAT
+                },
+                onOpenChannel = { channel ->
+                    viewModel.openChannel(channel)
+                    route = Route.CHAT
+                },
+                onOpenNick = { nick ->
+                    viewModel.openConversation(nick)
                     route = Route.CHAT
                 },
             )
@@ -178,7 +194,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
 
             else -> ChatScreen(
                 state = state,
-                onSend = viewModel::send,
+                onSend = viewModel::sendInput,
                 onSelectTarget = viewModel::selectTarget,
                 onOpenSettings = { route = Route.SETTINGS },
                 onOpenChannels = {
@@ -190,6 +206,8 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onOpenDigest = { route = Route.DIGEST },
                 onOpenGallery = { route = Route.GALLERY },
                 onWhois = viewModel::requestWhois,
+                onToggleReaction = viewModel::toggleReaction,
+                onSetTopic = viewModel::setTopic,
                 unreadMentions = unreadMentions,
                 hasDigest = digest.isNotEmpty(),
                 showImagePreviews = prefs.imagePreviews,

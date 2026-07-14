@@ -21,6 +21,9 @@ data class ChatUiState(
     val linesByTarget: Map<String, List<ChatLine>> = emptyMap(),
     val typingByTarget: Map<String, Set<String>> = emptyMap(),
     val membersByTarget: Map<String, List<Member>> = emptyMap(),
+    val topicByTarget: Map<String, String> = emptyMap(),
+    /** msgid of the last line the user has read, per target — drives the unread divider. */
+    val lastReadIdByTarget: Map<String, Long> = emptyMap(),
     val lastError: String? = null,
 ) {
     val currentLines: List<ChatLine>
@@ -32,6 +35,15 @@ data class ChatUiState(
     val currentMembers: List<Member>
         get() = currentTarget?.let { membersByTarget[it] }.orEmpty()
 
+    val currentTopic: String?
+        get() = currentTarget?.let { topicByTarget[it] }
+
     /** Members are the source of truth for the count; falls back to size. */
     fun memberCount(target: String): Int? = membersByTarget[target]?.size
+
+    /** Runtime id of the first unread line in [target], or null if all read. */
+    fun firstUnreadId(target: String): Long? {
+        val lastRead = lastReadIdByTarget[target] ?: return null
+        return linesByTarget[target]?.firstOrNull { it.id > lastRead && !it.isSelf }?.id
+    }
 }

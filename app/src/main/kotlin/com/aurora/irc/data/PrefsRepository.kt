@@ -23,6 +23,7 @@ data class AuroraPrefs(
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
     val imagePreviews: Boolean = true,
+    val highlightKeywords: List<String> = emptyList(),
     val nick: String = "",
     val channel: String = "##aurora-lounge",
 )
@@ -36,6 +37,7 @@ object PrefsRepository {
     private val KEY_AMOLED = booleanPreferencesKey("amoled")
     private val KEY_DYNAMIC = booleanPreferencesKey("dynamic_color")
     private val KEY_IMAGE_PREVIEWS = booleanPreferencesKey("image_previews")
+    private val KEY_HIGHLIGHTS = stringPreferencesKey("highlight_keywords")
     private val KEY_NICK = stringPreferencesKey("nick")
     private val KEY_CHANNEL = stringPreferencesKey("channel")
 
@@ -54,6 +56,10 @@ object PrefsRepository {
     fun setDynamicColor(enabled: Boolean) = edit { it[KEY_DYNAMIC] = enabled }
     fun setImagePreviews(enabled: Boolean) = edit { it[KEY_IMAGE_PREVIEWS] = enabled }
 
+    fun setHighlightKeywords(keywords: List<String>) = edit {
+        it[KEY_HIGHLIGHTS] = keywords.joinToString("\n")
+    }
+
     fun setIdentity(nick: String, channel: String) = edit {
         it[KEY_NICK] = nick
         it[KEY_CHANNEL] = channel
@@ -70,6 +76,8 @@ object PrefsRepository {
         amoled = prefs[KEY_AMOLED] ?: false,
         dynamicColor = prefs[KEY_DYNAMIC] ?: false,
         imagePreviews = prefs[KEY_IMAGE_PREVIEWS] ?: true,
+        highlightKeywords = prefs[KEY_HIGHLIGHTS]?.split("\n")?.filter { it.isNotBlank() }
+            ?: emptyList(),
         nick = prefs[KEY_NICK].orEmpty(),
         channel = prefs[KEY_CHANNEL] ?: "##aurora-lounge",
     )

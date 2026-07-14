@@ -205,6 +205,9 @@ object IrcRepository {
     }
 
     fun selectTarget(target: String) {
+        // Leaving a conversation marks it read; the divider on the one we open
+        // reflects what arrived while we were away.
+        _ui.value.currentTarget?.let { if (it != target) markRead(it) }
         _ui.update { it.copy(currentTarget = target) }
         markMentionsRead(target)
     }
@@ -214,9 +217,20 @@ object IrcRepository {
      * a search result): register the target, select it, and load its history.
      */
     fun openConversation(target: String) {
+        _ui.value.currentTarget?.let { if (it != target) markRead(it) }
         ensureTarget(target, select = true)
         loadHistory(target)
         markMentionsRead(target)
+    }
+
+    /** Send composer input, optionally as a reply to [replyTo] (a msgid). */
+    fun sendInput(input: String, replyTo: String?) {
+        if (replyTo == null || input.startsWith("/")) {
+            send(input)
+            return
+        }
+        val target = _ui.value.currentTarget ?: return
+        sendTo(target, input, replyTo = replyTo)
     }
 
     /** Send user input to the current target: plain message or slash command. */
@@ -224,17 +238,34 @@ object IrcRepository {
         val target = _ui.value.currentTarget ?: return
         val s = session ?: return
         when {
-            input.startsWith("/join ") -> scope.launch {
-                runCatching {
-                    normalizeChannel(input.removePrefix("/join "))?.let { s.join(it) }
-                }.onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
+            input.startsWith("/join ") -> launchCommand(target) {
+                normalizeChannel(input.removePrefix("/join "))?.let { s.join(it) }
             }
-            input.startsWith("/nick ") -> scope.launch {
-                runCatching { s.changeNick(input.removePrefix("/nick ").trim()) }
-                    .onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
+            input.startsWith("/nick ") -> launchCommand(target) {
+                s.changeNick(input.removePrefix("/nick ").trim())
             }
             input.startsWith("/me ") -> sendTo(target, input.removePrefix("/me "), isAction = true)
+            input.startsWith("/msg ") -> {
+                val rest = input.removePrefix("/msg ").trim()
+                val to = rest.substringBefore(' ')
+                val body = rest.substringAfter(' ', "")
+                if (to.isNotEmpty() && body.isNotEmpty()) sendTo(to, body)
+            }
+            input.startsWith("/whois ") -> requestWhois(input.removePrefix("/whois ").trim())
+            input.startsWith("/topic ") -> setTopic(target, input.removePrefix("/topic ").trim())
+            input.startsWith("/part") -> launchCommand(target) {
+                val ch = input.removePrefix("/part").trim().ifEmpty { target }
+                s.part(ch)
+            }
+            input.startsWith("/quit") -> disconnect()
             else -> sendTo(target, input)
+        }
+    }
+
+    private fun launchCommand(target: String, block: suspend () -> Unit) {
+        scope.launch {
+            runCatching { block() }
+                .onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
         }
     }
 
@@ -242,15 +273,38 @@ object IrcRepository {
      * Send a message to an explicit target (notification inline reply, bubble).
      * Echoes locally right away so callers can re-render synchronously.
      */
-    fun sendTo(target: String, text: String, isAction: Boolean = false) {
+    fun sendTo(target: String, text: String, isAction: Boolean = false, replyTo: String? = null) {
         val s = session ?: return
         ensureTarget(target)
-        appendSelfEcho(target, text, isAction)
+        appendSelfEcho(target, text, isAction, replyTo)
         scope.launch {
             runCatching {
-                if (isAction) s.sendAction(target, text) else s.sendMessage(target, text)
+                if (isAction) s.sendAction(target, text) else s.sendMessage(target, text, replyTo)
             }.onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
         }
+    }
+
+    /** Toggle an emoji reaction on a message (empty react retracts it). */
+    fun toggleReaction(target: String, msgid: String, emoji: String) {
+        val s = session ?: return
+        val line = _ui.value.linesByTarget[target]?.firstOrNull { it.msgid == msgid } ?: return
+        val had = emoji in line.myReactions
+        applyReaction(target, msgid, emoji, add = !had, self = true)
+        scope.launch {
+            runCatching { s.sendReaction(target, msgid, if (had) "" else emoji) }
+        }
+    }
+
+    /** Set a channel topic. */
+    fun setTopic(channel: String, topic: String) {
+        val s = session ?: return
+        scope.launch { runCatching { s.setTopic(channel, topic) } }
+    }
+
+    /** Mark a conversation's newest line as read (clears its unread divider). */
+    fun markRead(target: String) {
+        val lastId = _ui.value.linesByTarget[target]?.lastOrNull()?.id ?: return
+        _ui.update { it.copy(lastReadIdByTarget = it.lastReadIdByTarget + (target to lastId)) }
     }
 
     // --- Connect loop -----------------------------------------------------------
@@ -303,16 +357,25 @@ object IrcRepository {
                     isSelf = event.isSelf,
                     isAction = event.isAction,
                     isNotice = event.isNotice,
+                    msgid = event.msgid,
+                    replyTo = event.replyTo,
                 )
                 // Replayed history (chathistory) overlaps what we already
                 // show; drop near-identical lines instead of doubling them.
                 if (!isDuplicate(event.target, line)) {
                     appendLine(event.target, line)
                     maybeEmitMention(event)
+                    // Keep the actively-viewed conversation marked read.
+                    if (isAppVisible && _ui.value.currentTarget == event.target) {
+                        markRead(event.target)
+                    }
                 }
                 clearTyping(event.target, event.sender)
                 ensureTarget(event.target)
             }
+
+            is IrcEvent.Reaction ->
+                applyReaction(event.target, event.msgid, event.emoji, event.add, event.isSelf)
 
             is IrcEvent.Joined -> {
                 if (event.isSelf) {
@@ -355,7 +418,9 @@ object IrcRepository {
                 }
             }
 
-            is IrcEvent.Topic -> appendSystem(event.channel, "topic: ${event.topic}")
+            is IrcEvent.Topic -> _ui.update {
+                it.copy(topicByTarget = it.topicByTarget + (event.channel to event.topic))
+            }
 
             is IrcEvent.ChannelListItem ->
                 _channelList.update {
@@ -388,14 +453,43 @@ object IrcRepository {
         }
     }
 
-    /** DMs always count as mentions; channel messages only when our nick appears. */
+    /** Extra highlight words (beyond the nick), set from preferences. */
+    @Volatile var highlightKeywords: List<String> = emptyList()
+
+    private fun applyReaction(target: String, msgid: String, emoji: String, add: Boolean, self: Boolean) {
+        _ui.update { state ->
+            val lines = state.linesByTarget[target] ?: return@update state
+            val idx = lines.indexOfFirst { it.msgid == msgid }
+            if (idx < 0) return@update state
+            val line = lines[idx]
+            val count = line.reactions[emoji] ?: 0
+            val newReactions = if (add) {
+                line.reactions + (emoji to count + 1)
+            } else {
+                if (count <= 1) line.reactions - emoji else line.reactions + (emoji to count - 1)
+            }
+            val newMine = when {
+                self && add -> line.myReactions + emoji
+                self && !add -> line.myReactions - emoji
+                else -> line.myReactions
+            }
+            val updated = lines.toMutableList()
+            updated[idx] = line.copy(reactions = newReactions, myReactions = newMine)
+            state.copy(linesByTarget = state.linesByTarget + (target to updated))
+        }
+    }
+
+    /** DMs always count as mentions; channel messages only when our nick or a keyword appears. */
     private fun maybeEmitMention(event: IrcEvent.ChatMessage) {
         if (event.isSelf || event.isNotice) return
         val nick = _ui.value.nick
         if (nick.isEmpty()) return
         val isDm = !event.target.startsWith("#")
-        val highlighted = Regex("\\b${Regex.escape(nick)}\\b", RegexOption.IGNORE_CASE)
-            .containsMatchIn(event.text)
+        val words = (listOf(nick) + highlightKeywords).filter { it.isNotBlank() }
+        val highlighted = words.any { word ->
+            Regex("\\b${Regex.escape(word)}\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(event.text)
+        }
         if (isDm || highlighted) {
             _mentions.tryEmit(Mention(event.target, event.sender, event.text))
             addToInbox(event)
@@ -448,7 +542,12 @@ object IrcRepository {
     // --- State helpers ------------------------------------------------------------
 
     /** Local echo, unless the server echoes for us (IRCv3 echo-message). */
-    private fun appendSelfEcho(target: String, text: String, isAction: Boolean) {
+    private fun appendSelfEcho(
+        target: String,
+        text: String,
+        isAction: Boolean,
+        replyTo: String? = null,
+    ) {
         if ("echo-message" in (session?.activeCaps ?: emptySet())) return
         appendLine(
             target,
@@ -459,6 +558,7 @@ object IrcRepository {
                 at = Instant.now(),
                 isSelf = true,
                 isAction = isAction,
+                replyTo = replyTo,
             ),
         )
     }

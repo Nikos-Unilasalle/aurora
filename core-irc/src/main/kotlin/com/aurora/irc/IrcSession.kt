@@ -59,14 +59,34 @@ class IrcSession(
 
     // --- Outbound command API -------------------------------------------------
 
-    suspend fun sendMessage(target: String, text: String) =
-        connection.sendRaw("PRIVMSG $target :$text")
+    suspend fun sendMessage(target: String, text: String, replyTo: String? = null) {
+        val tag = replyToTag(replyTo)
+        connection.sendRaw("${tag}PRIVMSG $target :$text")
+    }
 
     suspend fun sendAction(target: String, text: String) =
         connection.sendRaw("PRIVMSG $target :${encodeAction(text)}")
 
     suspend fun sendNotice(target: String, text: String) =
         connection.sendRaw("NOTICE $target :$text")
+
+    /** Set (or clear) a channel topic. */
+    suspend fun setTopic(channel: String, topic: String) =
+        connection.sendRaw("TOPIC $channel :$topic")
+
+    /**
+     * React to a message (IRCv3 draft/react over TAGMSG). Empty [emoji]
+     * retracts a prior reaction. No-op without message-tags.
+     */
+    suspend fun sendReaction(target: String, msgid: String, emoji: String) {
+        if ("message-tags" !in enabledCaps) return
+        connection.sendRaw("@+draft/reply=$msgid;+draft/react=$emoji TAGMSG $target")
+    }
+
+    /** Build the leading `@+draft/reply=<id> ` tag when replying, else empty. */
+    private fun replyToTag(replyTo: String?): String =
+        if (replyTo.isNullOrBlank() || "message-tags" !in enabledCaps) ""
+        else "@+draft/reply=$replyTo "
 
     suspend fun join(channel: String, key: String? = null) =
         connection.sendRaw(if (key == null) "JOIN $channel" else "JOIN $channel $key")
@@ -124,7 +144,7 @@ class IrcSession(
             "QUIT" -> emit(IrcEvent.Quit(nickOf(msg), msg.trailing, at))
             "NICK" -> handleNick(msg, at, emit)
             "TOPIC" -> msg.trailing?.let { emit(IrcEvent.Topic(msg.params.first(), it, at)) }
-            "TAGMSG" -> emitTyping(msg, at, emit)
+            "TAGMSG" -> handleTagmsg(msg, at, emit)
             "ERROR" -> emit(IrcEvent.ServerError(msg.trailing ?: "server error", at))
             RPL_WELCOME -> handleWelcome(msg, at, emit)
             RPL_NAMREPLY -> bufferNames(msg)
@@ -213,6 +233,8 @@ class IrcSession(
                 isNotice = msg.command == "NOTICE",
                 isAction = body.isAction,
                 isSelf = sender.equals(currentNick, true),
+                msgid = msg.tags["msgid"] ?: msg.tags["draft/msgid"],
+                replyTo = msg.tags["+draft/reply"] ?: msg.tags["+reply"],
                 tags = msg.tags,
                 at = at,
             ),
@@ -236,6 +258,33 @@ class IrcSession(
         val to = msg.params.firstOrNull() ?: msg.trailing ?: return
         if (from.equals(currentNick, true)) currentNick = to
         emit(IrcEvent.NickChanged(from, to, at))
+    }
+
+    private fun handleTagmsg(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        // TAGMSG carries client-only tags: reactions and typing both arrive here.
+        val react = msg.tags["+draft/react"] ?: msg.tags["+react"]
+        if (react != null) {
+            emitReaction(msg, react, at, emit)
+            return
+        }
+        emitTyping(msg, at, emit)
+    }
+
+    private fun emitReaction(msg: IrcMessage, emoji: String, at: Instant, emit: (IrcEvent) -> Unit) {
+        val target = msg.params.firstOrNull() ?: return
+        val msgid = msg.tags["+draft/reply"] ?: msg.tags["+reply"] ?: return
+        val sender = nickOf(msg)
+        emit(
+            IrcEvent.Reaction(
+                target = if (target.equals(currentNick, true)) sender else target,
+                msgid = msgid,
+                emoji = emoji,
+                sender = sender,
+                isSelf = sender.equals(currentNick, true),
+                add = emoji.isNotEmpty(),
+                at = at,
+            ),
+        )
     }
 
     private fun emitTyping(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {

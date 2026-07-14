@@ -26,6 +26,8 @@ data class MessageEntity(
     val isSelf: Boolean,
     val isAction: Boolean,
     val isNotice: Boolean,
+    val msgid: String? = null,
+    val replyTo: String? = null,
 )
 
 fun ChatLine.toEntity(target: String): MessageEntity = MessageEntity(
@@ -36,6 +38,8 @@ fun ChatLine.toEntity(target: String): MessageEntity = MessageEntity(
     isSelf = isSelf,
     isAction = isAction,
     isNotice = isNotice,
+    msgid = msgid,
+    replyTo = replyTo,
 )
 
 fun MessageEntity.toChatLine(runtimeId: Long): ChatLine = ChatLine(
@@ -46,4 +50,6 @@ fun MessageEntity.toChatLine(runtimeId: Long): ChatLine = ChatLine(
     isSelf = isSelf,
     isAction = isAction,
     isNotice = isNotice,
+    msgid = msgid,
+    replyTo = replyTo,
 )

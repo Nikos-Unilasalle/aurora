@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +27,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +49,7 @@ fun SettingsScreen(
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onImagePreviewsChange: (Boolean) -> Unit,
+    onHighlightsChange: (List<String>) -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -112,6 +119,11 @@ fun SettingsScreen(
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            SectionTitle("Notifications")
+            HighlightEditor(prefs.highlightKeywords, onHighlightsChange)
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             SectionTitle("Connexion")
             if (isConnected) {
                 Button(
@@ -130,6 +142,54 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+}
+
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
+@Composable
+private fun HighlightEditor(keywords: List<String>, onChange: (List<String>) -> Unit) {
+    var draft by remember { mutableStateOf("") }
+
+    Text(
+        "Mots-clés qui déclenchent une notification (en plus de ton pseudo).",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.outline,
+    )
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    ) {
+        keywords.forEach { keyword ->
+            androidx.compose.material3.InputChip(
+                selected = false,
+                onClick = { onChange(keywords - keyword) },
+                label = { Text(keyword) },
+                trailingIcon = {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Filled.Close,
+                        contentDescription = "Retirer",
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("Ajouter un mot-clé") },
+            singleLine = true,
+        )
+        androidx.compose.material3.TextButton(onClick = {
+            val word = draft.trim()
+            if (word.isNotEmpty() && word !in keywords) onChange(keywords + word)
+            draft = ""
+        }) { Text("Ajouter") }
     }
 }
 

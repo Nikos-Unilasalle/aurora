@@ -22,7 +22,25 @@ sealed interface IrcEvent {
         val isNotice: Boolean = false,
         val isAction: Boolean = false,
         val isSelf: Boolean = false,
+        /** IRCv3 message id (msgid tag), used for replies and reactions. */
+        val msgid: String? = null,
+        /** msgid this message replies to (+draft/reply), if any. */
+        val replyTo: String? = null,
         val tags: Map<String, String> = emptyMap(),
+        override val at: Instant,
+    ) : IrcEvent
+
+    /**
+     * An emoji reaction to a message (IRCv3 draft/react via TAGMSG).
+     * [add] is false when the reaction is retracted (empty react value).
+     */
+    data class Reaction(
+        val target: String,
+        val msgid: String,
+        val emoji: String,
+        val sender: String,
+        val isSelf: Boolean,
+        val add: Boolean,
         override val at: Instant,
     ) : IrcEvent
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -123,14 +124,22 @@ fun ChannelBrowserScreen(
                 )
             }
 
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(shown, key = { it.channel }) { info ->
-                    ChannelRow(
-                        info = info,
-                        isFavorite = info.channel in favorites,
-                        onJoin = { onJoin(info.channel) },
-                        onToggleFavorite = { fav -> onToggleFavorite(info.channel, fav) },
-                    )
+            PullToRefreshBox(
+                isRefreshing = state.loading,
+                onRefresh = {
+                    onSearch(query.trim().takeIf { it.isNotBlank() }?.let { "*$it*" })
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(shown, key = { it.channel }) { info ->
+                        ChannelRow(
+                            info = info,
+                            isFavorite = info.channel in favorites,
+                            onJoin = { onJoin(info.channel) },
+                            onToggleFavorite = { fav -> onToggleFavorite(info.channel, fav) },
+                        )
+                    }
                 }
             }
         }

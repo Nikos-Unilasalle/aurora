@@ -13,4 +13,12 @@ data class ChatLine(
     val isNotice: Boolean = false,
     /** System lines (joins/parts/topic) render centered and muted, not as bubbles. */
     val isSystem: Boolean = false,
+    /** IRCv3 message id, used to target replies and reactions. */
+    val msgid: String? = null,
+    /** msgid of the message this one replies to (renders a quoted preview). */
+    val replyTo: String? = null,
+    /** Emoji -> count of reactions on this message. */
+    val reactions: Map<String, Int> = emptyMap(),
+    /** Emoji this user has personally reacted with (for highlight + toggle). */
+    val myReactions: Set<String> = emptySet(),
 )

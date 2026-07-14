@@ -49,7 +49,11 @@ private const val DEBOUNCE_MS = 250L
 fun SearchScreen(
     onBack: () -> Unit,
     onSearch: suspend (String) -> List<SearchResult>,
+    channels: List<Pair<String, Int>>,
+    nicks: List<String>,
     onOpenResult: (SearchResult) -> Unit,
+    onOpenChannel: (String) -> Unit,
+    onOpenNick: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -58,6 +62,16 @@ fun SearchScreen(
     LaunchedEffect(query) {
         delay(DEBOUNCE_MS)
         results = onSearch(query)
+    }
+
+    val q = query.trim()
+    val channelHits = remember(q, channels) {
+        if (q.length < 2) emptyList()
+        else channels.filter { it.first.contains(q, true) }.take(20)
+    }
+    val nickHits = remember(q, nicks) {
+        if (q.length < 2) emptyList()
+        else nicks.filter { it.contains(q, true) }.distinct().take(20)
     }
 
     Scaffold(
@@ -84,12 +98,28 @@ fun SearchScreen(
                 shape = RoundedCornerShape(16.dp),
             )
 
+            val nothing = channelHits.isEmpty() && nickHits.isEmpty() && results.isEmpty()
             when {
-                query.trim().length < 2 -> Hint("Tape au moins 2 caractères")
-                results.isEmpty() -> Hint("Aucun résultat")
+                q.length < 2 -> Hint("Tape au moins 2 caractères")
+                nothing -> Hint("Aucun résultat")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(results, key = { it.line.id }) { result ->
-                        ResultRow(result, query.trim()) { onOpenResult(result) }
+                    if (channelHits.isNotEmpty()) {
+                        item { SectionHeader("Canaux") }
+                        items(channelHits, key = { "c-${it.first}" }) { (channel, users) ->
+                            SimpleRow(channel, "$users membres") { onOpenChannel(channel) }
+                        }
+                    }
+                    if (nickHits.isNotEmpty()) {
+                        item { SectionHeader("Pseudos") }
+                        items(nickHits, key = { "n-$it" }) { nick ->
+                            SimpleRow(nick, "message privé") { onOpenNick(nick) }
+                        }
+                    }
+                    if (results.isNotEmpty()) {
+                        item { SectionHeader("Messages") }
+                        items(results, key = { it.line.id }) { result ->
+                            ResultRow(result, q) { onOpenResult(result) }
+                        }
                     }
                 }
             }
@@ -124,6 +154,39 @@ private fun ResultRow(result: SearchResult, query: String, onClick: () -> Unit) 
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun SimpleRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(
+            title,
+            fontWeight = FontWeight.SemiBold,
+            color = nickColor(title, darkTheme = false),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline,
         )
     }
 }

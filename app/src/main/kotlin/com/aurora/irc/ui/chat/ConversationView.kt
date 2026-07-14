@@ -1,7 +1,9 @@
 package com.aurora.irc.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +15,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aurora.irc.ui.theme.AuroraPinkLight
@@ -60,12 +68,9 @@ import java.time.format.DateTimeFormatter
 private val timeFmt: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
-/** Gradient used for the user's own bubbles — Aurora's signature. */
-private val SelfBubbleBrush = Brush.linearGradient(
-    listOf(AuroraTealLight, AuroraVioletLight),
-)
-
+private val SelfBubbleBrush = Brush.linearGradient(listOf(AuroraTealLight, AuroraVioletLight))
 private val InkOnPastel = Color(0xFF241F35)
+private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "🎉", "👀")
 
 /**
  * One conversation: scrolling message list + input bar.
@@ -75,12 +80,18 @@ private val InkOnPastel = Color(0xFF241F35)
 fun ConversationView(
     lines: List<ChatLine>,
     enabled: Boolean,
-    onSend: (String) -> Unit,
+    onSend: (text: String, replyToMsgid: String?) -> Unit,
     modifier: Modifier = Modifier,
     showImagePreviews: Boolean = true,
     nickSuggestions: List<String> = emptyList(),
+    firstUnreadId: Long? = null,
+    onToggleReaction: (msgid: String, emoji: String) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
+    var replyingTo by remember { mutableStateOf<ChatLine?>(null) }
+
+    // Resolve reply targets and reaction lookups by msgid.
+    val byMsgid = remember(lines) { lines.mapNotNull { l -> l.msgid?.let { it to l } }.toMap() }
 
     LaunchedEffect(lines.size) {
         if (lines.isNotEmpty()) listState.animateScrollToItem(lines.lastIndex)
@@ -94,15 +105,56 @@ fun ConversationView(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(lines, key = { it.id }) { line ->
-                if (line.isSystem) SystemLine(line) else MessageBubble(line, showImagePreviews)
+                if (line.id == firstUnreadId) UnreadDivider()
+                when {
+                    line.isSystem -> SystemLine(line)
+                    else -> MessageBubble(
+                        line = line,
+                        parent = line.replyTo?.let { byMsgid[it] },
+                        showImagePreviews = showImagePreviews,
+                        onReply = { replyingTo = line },
+                        onToggleReaction = onToggleReaction,
+                    )
+                }
             }
         }
-        MessageInput(onSend = onSend, enabled = enabled, nickSuggestions = nickSuggestions)
+        replyingTo?.let { ReplyPreviewBar(it) { replyingTo = null } }
+        MessageInput(
+            enabled = enabled,
+            nickSuggestions = nickSuggestions,
+            onSend = { text ->
+                onSend(text, replyingTo?.msgid)
+                replyingTo = null
+            },
+        )
     }
 }
 
 @Composable
-private fun MessageBubble(line: ChatLine, showImagePreviews: Boolean) {
+private fun UnreadDivider() {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = AuroraPinkLight)
+        Text(
+            "nouveaux messages",
+            style = MaterialTheme.typography.labelSmall,
+            color = AuroraPinkLight,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        HorizontalDivider(Modifier.weight(1f), color = AuroraPinkLight)
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun MessageBubble(
+    line: ChatLine,
+    parent: ChatLine?,
+    showImagePreviews: Boolean,
+    onReply: () -> Unit,
+    onToggleReaction: (String, String) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     val alignment = if (line.isSelf) Alignment.End else Alignment.Start
     val shape = RoundedCornerShape(
         topStart = 18.dp,
@@ -126,28 +178,153 @@ private fun MessageBubble(line: ChatLine, showImagePreviews: Boolean) {
             .background(
                 brush =
                     if (line.isSelf) SelfBubbleBrush
-                    else Brush.linearGradient(
-                        listOf(nickPastel(line.sender), nickPastel(line.sender)),
-                    ),
+                    else Brush.linearGradient(listOf(nickPastel(line.sender), nickPastel(line.sender))),
                 shape = shape,
             )
+            .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })
         val textColor = if (line.isSelf) Color.White else InkOnPastel
         val linkColor = if (line.isSelf) Color.White else AuroraVioletLight
 
-        Box(bubbleModifier) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                val body = if (line.isAction) "✳ ${line.sender} ${line.text}" else line.text
-                MessageText(body, color = textColor, linkColor = linkColor)
-                if (showImagePreviews) {
-                    firstImageUrl(line.text)?.let { url -> InlineImage(url) }
+        Box {
+            Box(bubbleModifier) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    parent?.let { QuotedReply(it, textColor) }
+                    val body = if (line.isAction) "✳ ${line.sender} ${line.text}" else line.text
+                    MessageText(body, color = textColor, linkColor = linkColor)
+                    if (showImagePreviews) firstImageUrl(line.text)?.let { InlineImage(it) }
+                    Text(
+                        timeFmt.format(line.at),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = textColor.copy(alpha = 0.6f),
+                        modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
+                    )
                 }
+            }
+            ReactionMenu(
+                expanded = menuOpen,
+                canReact = line.msgid != null,
+                onDismiss = { menuOpen = false },
+                onReply = { menuOpen = false; onReply() },
+                onReact = { emoji ->
+                    menuOpen = false
+                    line.msgid?.let { onToggleReaction(it, emoji) }
+                },
+            )
+        }
+        if (line.reactions.isNotEmpty()) {
+            ReactionChips(line) { emoji -> line.msgid?.let { onToggleReaction(it, emoji) } }
+        }
+    }
+}
+
+@Composable
+private fun QuotedReply(parent: ChatLine, onColor: Color) {
+    Row(
+        Modifier
+            .padding(bottom = 4.dp)
+            .background(onColor.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Box(Modifier.width(3.dp).heightIn(min = 28.dp).background(onColor.copy(alpha = 0.5f)))
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(
+                parent.sender,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = onColor.copy(alpha = 0.8f),
+            )
+            Text(
+                parent.text,
+                style = MaterialTheme.typography.labelSmall,
+                color = onColor.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReactionChips(line: ChatLine, onToggle: (String) -> Unit) {
+    Row(
+        Modifier.padding(top = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        line.reactions.forEach { (emoji, count) ->
+            val mine = emoji in line.myReactions
+            Surface(
+                color = if (mine) AuroraVioletLight.copy(alpha = 0.25f)
+                else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onToggle(emoji) }
+                    .then(
+                        if (mine) Modifier.border(1.dp, AuroraVioletLight, RoundedCornerShape(12.dp))
+                        else Modifier,
+                    ),
+            ) {
                 Text(
-                    timeFmt.format(line.at),
+                    "$emoji $count",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = textColor.copy(alpha = 0.6f),
-                    modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ReactionMenu(
+    expanded: Boolean,
+    canReact: Boolean,
+    onDismiss: () -> Unit,
+    onReply: () -> Unit,
+    onReact: (String) -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (canReact) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                QUICK_REACTIONS.forEach { emoji ->
+                    TextButton(onClick = { onReact(emoji) }) { Text(emoji) }
+                }
+            }
+        }
+        DropdownMenuItem(
+            text = { Text("Répondre") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
+            onClick = onReply,
+        )
+    }
+}
+
+@Composable
+private fun ReplyPreviewBar(line: ChatLine, onCancel: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Reply,
+                contentDescription = null,
+                tint = AuroraVioletLight,
+            )
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(
+                    "Réponse à ${line.sender}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AuroraVioletLight,
+                )
+                Text(
+                    line.text,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = onCancel) { Text("Annuler") }
         }
     }
 }
@@ -188,6 +365,19 @@ private data class Completion(
     val rendered: String,
 )
 
+private data class SlashCommand(val name: String, val hint: String)
+
+private val SLASH_COMMANDS = listOf(
+    SlashCommand("/join", "rejoindre un canal"),
+    SlashCommand("/nick", "changer de pseudo"),
+    SlashCommand("/me", "action /me"),
+    SlashCommand("/msg", "message privé"),
+    SlashCommand("/whois", "infos sur un pseudo"),
+    SlashCommand("/topic", "définir le sujet"),
+    SlashCommand("/part", "quitter le canal"),
+    SlashCommand("/quit", "se déconnecter"),
+)
+
 @Composable
 private fun MessageInput(
     onSend: (String) -> Unit,
@@ -200,11 +390,9 @@ private fun MessageInput(
     fun complete() {
         if (nickSuggestions.isEmpty()) return
         val current = completion
-        // Repeated Tab on our own last insertion cycles through matches.
         if (current != null && current.rendered == text && current.matches.size > 1) {
             val idx = (current.index + 1) % current.matches.size
-            val rendered = current.prefixText + current.matches[idx] +
-                suffixFor(current.prefixText)
+            val rendered = current.prefixText + current.matches[idx] + suffixFor(current.prefixText)
             text = rendered
             completion = current.copy(index = idx, rendered = rendered)
             return
@@ -220,9 +408,46 @@ private fun MessageInput(
         completion = Completion(prefixText, matches, 0, rendered)
     }
 
+    // Fuzzy slash-command palette: shown while typing "/word" with no space yet.
+    val slashMatches = remember(text) {
+        if (text.startsWith("/") && !text.contains(' ') && text.length > 1) {
+            val q = text.drop(1)
+            SLASH_COMMANDS.filter { it.name.drop(1).contains(q, ignoreCase = true) }
+        } else emptyList()
+    }
+
+    Column(Modifier.navigationBarsPadding().imePadding()) {
+        if (slashMatches.isNotEmpty()) {
+            Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    slashMatches.forEach { cmd ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { text = "${cmd.name} " }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                cmd.name,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AuroraVioletLight,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                cmd.hint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(8.dp),
@@ -270,6 +495,7 @@ private fun MessageInput(
                 )
             }
         }
+    }
     }
 }
 
