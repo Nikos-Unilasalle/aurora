@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
+        android:name=".AuroraApplication"
         android:allowBackup="true"
         android:label="Aurora"
         android:supportsRtl="true"

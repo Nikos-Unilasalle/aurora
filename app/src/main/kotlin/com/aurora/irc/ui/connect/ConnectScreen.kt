@@ -37,17 +37,18 @@ import com.aurora.irc.ui.theme.PastelLilac
 import com.aurora.irc.ui.theme.PastelMint
 import com.aurora.irc.ui.theme.PastelRose
 
-private const val DEFAULT_CHANNEL = "##aurora-lounge"
-
 /** First-run screen: pick a nick, pick a channel, dive into Libera.Chat. */
 @Composable
 fun ConnectScreen(
     isConnecting: Boolean,
+    initialNick: String,
+    initialChannel: String,
     onConnect: (nick: String, channel: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var nick by rememberSaveable { mutableStateOf("") }
-    var channel by rememberSaveable { mutableStateOf(DEFAULT_CHANNEL) }
+    // Re-seed the fields when stored preferences arrive asynchronously.
+    var nick by rememberSaveable(initialNick) { mutableStateOf(initialNick) }
+    var channel by rememberSaveable(initialChannel) { mutableStateOf(initialChannel) }
 
     Column(
         modifier = modifier

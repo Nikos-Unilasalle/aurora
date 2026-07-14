@@ -1,12 +1,18 @@
 package com.aurora.irc.net
 
+import android.content.Context
 import com.aurora.irc.ConnectionState
 import com.aurora.irc.IrcEvent
 import com.aurora.irc.IrcSession
 import com.aurora.irc.ServerConfig
 import com.aurora.irc.TypingState
+import com.aurora.irc.data.AuroraDb
+import com.aurora.irc.data.MessageDao
+import com.aurora.irc.data.toChatLine
+import com.aurora.irc.data.toEntity
 import com.aurora.irc.ui.chat.ChatLine
 import java.time.Instant
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +45,8 @@ object IrcRepository {
     private const val MAX_LINES_PER_TARGET = 500
     private const val BACKOFF_START_MS = 2_000L
     private const val BACKOFF_MAX_MS = 30_000L
+    private const val HISTORY_LOAD_LIMIT = 200
+    private const val HISTORY_RETENTION_MS = 30L * 24 * 60 * 60 * 1000 // 30 days
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -59,7 +67,21 @@ object IrcRepository {
     @Volatile private var backoffMs = BACKOFF_START_MS
     private var connectJob: Job? = null
 
+    @Volatile private var dao: MessageDao? = null
+    @Volatile private var connectedAtMs: Long = 0
+    private val historyLoaded: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
     // --- Public API -----------------------------------------------------------
+
+    /** Called once from the Application; opens the DB and prunes old lines. */
+    fun initialize(context: Context) {
+        if (dao != null) return
+        val messages = AuroraDb.get(context).messages()
+        dao = messages
+        scope.launch {
+            runCatching { messages.prune(System.currentTimeMillis() - HISTORY_RETENTION_MS) }
+        }
+    }
 
     fun connect(nick: String, firstChannel: String) {
         val cleanNick = nick.trim()
@@ -67,6 +89,7 @@ object IrcRepository {
         if (cleanNick.isEmpty() || cleanChannel == null) return
 
         wantConnected = true
+        connectedAtMs = System.currentTimeMillis()
         _ui.update {
             it.copy(
                 phase = Phase.CHAT,
@@ -79,12 +102,14 @@ object IrcRepository {
         }
         connectJob?.cancel()
         connectJob = scope.launch { runConnectLoop(cleanNick) }
+        loadHistory(cleanChannel)
     }
 
     fun disconnect() {
         wantConnected = false
         scope.launch { runCatching { session?.quit("Aurora — bye") } }
         connectJob?.cancel()
+        historyLoaded.clear()
         _ui.update {
             ChatUiState() // Fresh state: back to the connect form, history dropped.
         }
@@ -290,6 +315,36 @@ object IrcRepository {
             val appended = (existing + line).takeLast(MAX_LINES_PER_TARGET)
             state.copy(linesByTarget = state.linesByTarget + (target to appended))
         }
+        persist(target, line)
+    }
+
+    /** Chat lines are stored; system lines (joins/parts/status) are ephemeral. */
+    private fun persist(target: String, line: ChatLine) {
+        if (line.isSystem) return
+        val d = dao ?: return
+        scope.launch { runCatching { d.insert(line.toEntity(target)) } }
+    }
+
+    /**
+     * Prepend stored history (from before this connection) the first time a
+     * conversation opens this session.
+     */
+    private fun loadHistory(target: String) {
+        val d = dao ?: return
+        if (!historyLoaded.add(target)) return
+        scope.launch {
+            val stored = runCatching {
+                d.recentBefore(target, connectedAtMs, HISTORY_LOAD_LIMIT)
+            }.getOrElse { return@launch }
+            if (stored.isEmpty()) return@launch
+            // recentBefore returns newest-first; flip to chronological.
+            val history = stored.asReversed().map { it.toChatLine(nextId.getAndIncrement()) }
+            _ui.update { state ->
+                val live = state.linesByTarget[target].orEmpty()
+                val merged = (history + live).takeLast(MAX_LINES_PER_TARGET)
+                state.copy(linesByTarget = state.linesByTarget + (target to merged))
+            }
+        }
     }
 
     private fun ensureTarget(target: String, select: Boolean = false) {
@@ -301,6 +356,7 @@ object IrcRepository {
                 currentTarget = if (select) target else state.currentTarget ?: target,
             )
         }
+        loadHistory(target)
     }
 
     private fun removeTarget(target: String) {

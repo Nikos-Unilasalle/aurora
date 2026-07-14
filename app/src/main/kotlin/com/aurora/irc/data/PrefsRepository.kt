@@ -1,0 +1,72 @@
+package com.aurora.irc.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** User preferences, with Aurora's colorful light look as the default. */
+data class AuroraPrefs(
+    val theme: ThemeMode = ThemeMode.LIGHT,
+    val amoled: Boolean = false,
+    val dynamicColor: Boolean = false,
+    val nick: String = "",
+    val channel: String = "##aurora-lounge",
+)
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("aurora_prefs")
+
+/** DataStore-backed settings. Call [initialize] once from the Application. */
+object PrefsRepository {
+
+    private val KEY_THEME = stringPreferencesKey("theme")
+    private val KEY_AMOLED = booleanPreferencesKey("amoled")
+    private val KEY_DYNAMIC = booleanPreferencesKey("dynamic_color")
+    private val KEY_NICK = stringPreferencesKey("nick")
+    private val KEY_CHANNEL = stringPreferencesKey("channel")
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var store: DataStore<Preferences>? = null
+
+    fun initialize(context: Context) {
+        if (store == null) store = context.applicationContext.dataStore
+    }
+
+    val flow: Flow<AuroraPrefs>
+        get() = store?.data?.map(::fromPreferences) ?: emptyFlow()
+
+    fun setTheme(mode: ThemeMode) = edit { it[KEY_THEME] = mode.name }
+    fun setAmoled(enabled: Boolean) = edit { it[KEY_AMOLED] = enabled }
+    fun setDynamicColor(enabled: Boolean) = edit { it[KEY_DYNAMIC] = enabled }
+
+    fun setIdentity(nick: String, channel: String) = edit {
+        it[KEY_NICK] = nick
+        it[KEY_CHANNEL] = channel
+    }
+
+    private fun edit(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        val s = store ?: return
+        scope.launch { s.edit { prefs -> transform(prefs) } }
+    }
+
+    private fun fromPreferences(prefs: Preferences): AuroraPrefs = AuroraPrefs(
+        theme = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.LIGHT,
+        amoled = prefs[KEY_AMOLED] ?: false,
+        dynamicColor = prefs[KEY_DYNAMIC] ?: false,
+        nick = prefs[KEY_NICK].orEmpty(),
+        channel = prefs[KEY_CHANNEL] ?: "##aurora-lounge",
+    )
+}

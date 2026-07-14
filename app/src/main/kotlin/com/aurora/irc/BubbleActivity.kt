@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aurora.irc.data.AuroraPrefs
+import com.aurora.irc.data.PrefsRepository
+import com.aurora.irc.data.ThemeMode
 import com.aurora.irc.net.IrcRepository
 import com.aurora.irc.ui.chat.ConversationView
 import com.aurora.irc.ui.theme.AuroraTheme
@@ -38,7 +42,17 @@ class BubbleActivity : ComponentActivity() {
             return
         }
         setContent {
-            AuroraTheme(darkTheme = false, dynamicColor = false) {
+            val prefs by PrefsRepository.flow.collectAsState(initial = AuroraPrefs())
+            val darkTheme = when (prefs.theme) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            AuroraTheme(
+                darkTheme = darkTheme,
+                dynamicColor = prefs.dynamicColor,
+                amoled = prefs.amoled,
+            ) {
                 BubbleConversation(target)
             }
         }
