@@ -76,6 +76,7 @@ private fun BubbleConversation(target: String, showImagePreviews: Boolean) {
                 enabled = state.connection == ConnectionState.CONNECTED,
                 onSend = { text -> IrcRepository.sendTo(target, text) },
                 showImagePreviews = showImagePreviews,
+                nickSuggestions = state.membersByTarget[target].orEmpty().map { it.nick },
             )
         }
     }

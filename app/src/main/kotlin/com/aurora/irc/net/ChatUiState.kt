@@ -1,6 +1,7 @@
 package com.aurora.irc.net
 
 import com.aurora.irc.ConnectionState
+import com.aurora.irc.Member
 import com.aurora.irc.ui.chat.ChatLine
 
 /** Which screen the app shows. */
@@ -19,7 +20,7 @@ data class ChatUiState(
     val currentTarget: String? = null,
     val linesByTarget: Map<String, List<ChatLine>> = emptyMap(),
     val typingByTarget: Map<String, Set<String>> = emptyMap(),
-    val memberCount: Map<String, Int> = emptyMap(),
+    val membersByTarget: Map<String, List<Member>> = emptyMap(),
     val lastError: String? = null,
 ) {
     val currentLines: List<ChatLine>
@@ -27,4 +28,10 @@ data class ChatUiState(
 
     val currentTyping: List<String>
         get() = currentTarget?.let { typingByTarget[it] }.orEmpty().toList()
+
+    val currentMembers: List<Member>
+        get() = currentTarget?.let { membersByTarget[it] }.orEmpty()
+
+    /** Members are the source of truth for the count; falls back to size. */
+    fun memberCount(target: String): Int? = membersByTarget[target]?.size
 }

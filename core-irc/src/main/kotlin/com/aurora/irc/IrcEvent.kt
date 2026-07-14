@@ -37,6 +37,27 @@ sealed interface IrcEvent {
     /** Someone started/stopped typing (IRCv3 +typing client tag). */
     data class Typing(val target: String, val nick: String, val state: TypingState, override val at: Instant) : IrcEvent
 
+    /** One entry of a server channel-list (LIST) response. */
+    data class ChannelListItem(
+        val channel: String,
+        val users: Int,
+        val topic: String,
+        override val at: Instant,
+    ) : IrcEvent
+
+    data class ChannelListEnd(override val at: Instant) : IrcEvent
+
+    /** Result of a WHOIS, accumulated across numerics and emitted on 318. */
+    data class Whois(
+        val nick: String,
+        val realName: String? = null,
+        val account: String? = null,
+        val server: String? = null,
+        val idleSeconds: Long? = null,
+        val channels: List<String> = emptyList(),
+        override val at: Instant,
+    ) : IrcEvent
+
     data class ServerError(val message: String, override val at: Instant) : IrcEvent
     data class Disconnected(val cause: String?, override val at: Instant) : IrcEvent
 }

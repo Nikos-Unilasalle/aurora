@@ -25,12 +25,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +78,7 @@ fun ConversationView(
     onSend: (String) -> Unit,
     modifier: Modifier = Modifier,
     showImagePreviews: Boolean = true,
+    nickSuggestions: List<String> = emptyList(),
 ) {
     val listState = rememberLazyListState()
 
@@ -89,7 +97,7 @@ fun ConversationView(
                 if (line.isSystem) SystemLine(line) else MessageBubble(line, showImagePreviews)
             }
         }
-        MessageInput(onSend = onSend, enabled = enabled)
+        MessageInput(onSend = onSend, enabled = enabled, nickSuggestions = nickSuggestions)
     }
 }
 
@@ -173,9 +181,44 @@ private fun SystemLine(line: ChatLine) {
     }
 }
 
+private data class Completion(
+    val prefixText: String,
+    val matches: List<String>,
+    val index: Int,
+    val rendered: String,
+)
+
 @Composable
-private fun MessageInput(onSend: (String) -> Unit, enabled: Boolean) {
+private fun MessageInput(
+    onSend: (String) -> Unit,
+    enabled: Boolean,
+    nickSuggestions: List<String>,
+) {
     var text by rememberSaveable { mutableStateOf("") }
+    var completion by remember { mutableStateOf<Completion?>(null) }
+
+    fun complete() {
+        if (nickSuggestions.isEmpty()) return
+        val current = completion
+        // Repeated Tab on our own last insertion cycles through matches.
+        if (current != null && current.rendered == text && current.matches.size > 1) {
+            val idx = (current.index + 1) % current.matches.size
+            val rendered = current.prefixText + current.matches[idx] +
+                suffixFor(current.prefixText)
+            text = rendered
+            completion = current.copy(index = idx, rendered = rendered)
+            return
+        }
+        if (text.isEmpty() || text.endsWith(" ")) return
+        val lastSpace = text.lastIndexOf(' ')
+        val prefixText = text.substring(0, lastSpace + 1)
+        val base = text.substring(lastSpace + 1)
+        val matches = nickSuggestions.filter { it.startsWith(base, ignoreCase = true) }
+        if (matches.isEmpty()) return
+        val rendered = prefixText + matches[0] + suffixFor(prefixText)
+        text = rendered
+        completion = Completion(prefixText, matches, 0, rendered)
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -187,8 +230,14 @@ private fun MessageInput(onSend: (String) -> Unit, enabled: Boolean) {
         ) {
             TextField(
                 value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.weight(1f),
+                onValueChange = { text = it; completion = null },
+                modifier = Modifier
+                    .weight(1f)
+                    .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Tab && event.type == KeyEventType.KeyDown) {
+                            complete(); true
+                        } else false
+                    },
                 placeholder = { Text(if (enabled) "Message" else "Connexion…") },
                 enabled = enabled,
                 shape = RoundedCornerShape(24.dp),
@@ -200,6 +249,9 @@ private fun MessageInput(onSend: (String) -> Unit, enabled: Boolean) {
                 ),
                 maxLines = 5,
             )
+            if (nickSuggestions.isNotEmpty()) {
+                TextButton(onClick = { complete() }, enabled = enabled) { Text("Tab") }
+            }
             IconButton(
                 enabled = enabled,
                 onClick = {
@@ -207,6 +259,7 @@ private fun MessageInput(onSend: (String) -> Unit, enabled: Boolean) {
                     if (trimmed.isNotEmpty()) {
                         onSend(trimmed)
                         text = ""
+                        completion = null
                     }
                 },
             ) {
@@ -219,3 +272,6 @@ private fun MessageInput(onSend: (String) -> Unit, enabled: Boolean) {
         }
     }
 }
+
+/** IRC convention: a nick starting a line gets ": ", mid-line just a space. */
+private fun suffixFor(prefixText: String): String = if (prefixText.isBlank()) ": " else " "

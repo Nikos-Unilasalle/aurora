@@ -1,6 +1,10 @@
 package com.aurora.irc.net
 
 import androidx.lifecycle.ViewModel
+import com.aurora.irc.IrcEvent
+import com.aurora.irc.data.FavoriteChannel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -13,12 +17,23 @@ import kotlinx.coroutines.flow.StateFlow
 class ChatViewModel : ViewModel() {
 
     val ui: StateFlow<ChatUiState> = IrcRepository.ui
+    val channelList: StateFlow<ChannelListState> = IrcRepository.channelList
+    val whois: SharedFlow<IrcEvent.Whois> = IrcRepository.whois
+    val favorites: Flow<List<FavoriteChannel>> = IrcRepository.favorites
 
     fun connect(nick: String, firstChannel: String) = IrcRepository.connect(nick, firstChannel)
-
     fun disconnect() = IrcRepository.disconnect()
-
     fun selectTarget(target: String) = IrcRepository.selectTarget(target)
-
+    fun openConversation(target: String) = IrcRepository.openConversation(target)
     fun send(input: String) = IrcRepository.send(input)
+
+    fun requestChannelList(elist: String? = null) = IrcRepository.requestChannelList(elist)
+    fun requestWhois(nick: String) = IrcRepository.requestWhois(nick)
+    fun toggleFavorite(channel: String, isFavorite: Boolean) =
+        IrcRepository.toggleFavorite(channel, isFavorite)
+
+    suspend fun searchMessages(query: String): List<SearchResult> =
+        IrcRepository.searchMessages(query)
+
+    fun openChannel(channel: String) = IrcRepository.send("/join $channel")
 }

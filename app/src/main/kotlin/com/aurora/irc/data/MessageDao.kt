@@ -21,4 +21,14 @@ interface MessageDao {
     /** Drop lines older than [cutoff] (epoch ms) to keep the DB bounded. */
     @Query("DELETE FROM messages WHERE at < :cutoff")
     suspend fun prune(cutoff: Long)
+
+    /**
+     * Full-text search across all stored messages. [query] is an FTS MATCH
+     * expression (callers append '*' for prefix search). Newest first.
+     */
+    @Query(
+        "SELECT m.* FROM messages m JOIN messages_fts f ON m.id = f.docid " +
+            "WHERE messages_fts MATCH :query ORDER BY m.at DESC LIMIT :limit",
+    )
+    suspend fun search(query: String, limit: Int): List<MessageEntity>
 }

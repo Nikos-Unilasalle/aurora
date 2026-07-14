@@ -24,6 +24,7 @@ class IrcSession(
     private val offeredCaps = LinkedHashSet<String>()
     private val enabledCaps = LinkedHashSet<String>()
     private val namesBuffer = LinkedHashMap<String, MutableList<String>>()
+    private val whoisBuffer = LinkedHashMap<String, WhoisAccumulator>()
     @Volatile private var registered = false
 
     /** The set of IRCv3 capabilities the server confirmed for this session. */
@@ -78,6 +79,16 @@ class IrcSession(
     suspend fun quit(reason: String = "Aurora") = connection.sendRaw("QUIT :$reason")
 
     /**
+     * Request the server channel list. [elist] is an optional ELIST filter the
+     * server evaluates itself (e.g. ">50" for min users, "*term*" for a mask),
+     * cutting a 50k-channel dump down before it reaches the phone.
+     */
+    suspend fun listChannels(elist: String? = null) =
+        connection.sendRaw(if (elist.isNullOrBlank()) "LIST" else "LIST $elist")
+
+    suspend fun whois(nick: String) = connection.sendRaw("WHOIS $nick")
+
+    /**
      * Ask the server to replay the last [limit] messages of [target]
      * (IRCv3 draft/chathistory). Replayed PRIVMSGs flow through [events]
      * like live ones, carrying their original server-time timestamps.
@@ -119,6 +130,16 @@ class IrcSession(
             RPL_NAMREPLY -> bufferNames(msg)
             RPL_ENDOFNAMES -> flushNames(msg, at, emit)
             RPL_TOPIC -> msg.trailing?.let { emit(IrcEvent.Topic(msg.params[1], it, at)) }
+            RPL_LIST -> emitListItem(msg, at, emit)
+            RPL_LISTEND -> emit(IrcEvent.ChannelListEnd(at))
+            RPL_WHOISUSER -> accumulateWhoisUser(msg)
+            RPL_WHOISSERVER -> accumulateWhois(msg) { it.copy(server = msg.params.getOrNull(2)) }
+            RPL_WHOISIDLE -> accumulateWhois(msg) {
+                it.copy(idleSeconds = msg.params.getOrNull(2)?.toLongOrNull())
+            }
+            RPL_WHOISCHANNELS -> accumulateWhoisChannels(msg)
+            RPL_WHOISACCOUNT -> accumulateWhois(msg) { it.copy(account = msg.params.getOrNull(2)) }
+            RPL_ENDOFWHOIS -> flushWhois(msg, at, emit)
             RPL_MOTD, RPL_MOTDSTART, RPL_ENDOFMOTD ->
                 msg.trailing?.let { emit(IrcEvent.Motd(it, at)) }
             SASL_LOGGED_IN -> { /* wait for 903 before ending CAP */ }
@@ -247,6 +268,52 @@ class IrcSession(
         connection.sendRaw("NICK $currentNick")
     }
 
+    private fun emitListItem(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        // 322: <client> <channel> <#users> :<topic>
+        val channel = msg.params.getOrNull(1) ?: return
+        val users = msg.params.getOrNull(2)?.toIntOrNull() ?: 0
+        emit(IrcEvent.ChannelListItem(channel, users, msg.trailing.orEmpty(), at))
+    }
+
+    private fun accumulateWhoisUser(msg: IrcMessage) {
+        // 311: <client> <nick> <user> <host> * :<realname>
+        val nick = msg.params.getOrNull(1) ?: return
+        accumulate(nick) { it.copy(realName = msg.trailing) }
+    }
+
+    private fun accumulateWhoisChannels(msg: IrcMessage) {
+        // 319: <client> <nick> :<space-separated channels with prefixes>
+        val nick = msg.params.getOrNull(1) ?: return
+        val channels = msg.trailing.orEmpty().split(' ').filter { it.isNotBlank() }
+        accumulate(nick) { it.copy(channels = it.channels + channels) }
+    }
+
+    private fun accumulateWhois(msg: IrcMessage, transform: (WhoisAccumulator) -> WhoisAccumulator) {
+        val nick = msg.params.getOrNull(1) ?: return
+        accumulate(nick, transform)
+    }
+
+    private fun accumulate(nick: String, transform: (WhoisAccumulator) -> WhoisAccumulator) {
+        val current = whoisBuffer[nick] ?: WhoisAccumulator(nick)
+        whoisBuffer[nick] = transform(current)
+    }
+
+    private fun flushWhois(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        val nick = msg.params.getOrNull(1) ?: return
+        val acc = whoisBuffer.remove(nick) ?: WhoisAccumulator(nick)
+        emit(
+            IrcEvent.Whois(
+                nick = acc.nick,
+                realName = acc.realName,
+                account = acc.account,
+                server = acc.server,
+                idleSeconds = acc.idleSeconds,
+                channels = acc.channels,
+                at = at,
+            ),
+        )
+    }
+
     private fun nickOf(msg: IrcMessage): String = msg.source?.nick ?: msg.source?.raw ?: "*"
 
     private fun timestampOf(msg: IrcMessage): Instant =
@@ -254,6 +321,14 @@ class IrcSession(
 
     private companion object {
         const val RPL_WELCOME = "001"
+        const val RPL_WHOISUSER = "311"
+        const val RPL_WHOISSERVER = "312"
+        const val RPL_WHOISIDLE = "317"
+        const val RPL_ENDOFWHOIS = "318"
+        const val RPL_WHOISCHANNELS = "319"
+        const val RPL_LIST = "322"
+        const val RPL_LISTEND = "323"
+        const val RPL_WHOISACCOUNT = "330"
         const val RPL_TOPIC = "332"
         const val RPL_NAMREPLY = "353"
         const val RPL_ENDOFNAMES = "366"
@@ -268,3 +343,13 @@ class IrcSession(
         const val SASL_ABORTED = "906"
     }
 }
+
+/** Mutable scratch used to gather WHOIS numerics before emitting one event. */
+private data class WhoisAccumulator(
+    val nick: String,
+    val realName: String? = null,
+    val account: String? = null,
+    val server: String? = null,
+    val idleSeconds: Long? = null,
+    val channels: List<String> = emptyList(),
+)

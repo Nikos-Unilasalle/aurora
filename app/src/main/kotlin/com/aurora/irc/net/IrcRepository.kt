@@ -4,9 +4,12 @@ import android.content.Context
 import com.aurora.irc.ConnectionState
 import com.aurora.irc.IrcEvent
 import com.aurora.irc.IrcSession
+import com.aurora.irc.Member
 import com.aurora.irc.ServerConfig
 import com.aurora.irc.TypingState
 import com.aurora.irc.data.AuroraDb
+import com.aurora.irc.data.FavoriteChannel
+import com.aurora.irc.data.FavoriteDao
 import com.aurora.irc.data.MessageDao
 import com.aurora.irc.data.toChatLine
 import com.aurora.irc.data.toEntity
@@ -14,6 +17,8 @@ import com.aurora.irc.ui.chat.ChatLine
 import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +64,18 @@ object IrcRepository {
     private val _mentions = MutableSharedFlow<Mention>(extraBufferCapacity = 16)
     val mentions: SharedFlow<Mention> = _mentions.asSharedFlow()
 
+    /** Server channel browser (LIST). */
+    private val _channelList = MutableStateFlow(ChannelListState())
+    val channelList: StateFlow<ChannelListState> = _channelList.asStateFlow()
+
+    /** Latest WHOIS result, for the member detail sheet. */
+    private val _whois = MutableSharedFlow<IrcEvent.Whois>(extraBufferCapacity = 8)
+    val whois: SharedFlow<IrcEvent.Whois> = _whois.asSharedFlow()
+
+    /** Pinned channels, streamed from the DB. */
+    val favorites: Flow<List<FavoriteChannel>>
+        get() = favoriteDao?.all() ?: emptyFlow()
+
     /** Set by the Activity; mention notifications only fire when it's false. */
     @Volatile var isAppVisible: Boolean = false
 
@@ -70,6 +87,7 @@ object IrcRepository {
     private var connectJob: Job? = null
 
     @Volatile private var dao: MessageDao? = null
+    @Volatile private var favoriteDao: FavoriteDao? = null
     @Volatile private var connectedAtMs: Long = 0
     @Volatile private var hadSession = false
     private val historyLoaded: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
@@ -79,10 +97,48 @@ object IrcRepository {
     /** Called once from the Application; opens the DB and prunes old lines. */
     fun initialize(context: Context) {
         if (dao != null) return
-        val messages = AuroraDb.get(context).messages()
+        val db = AuroraDb.get(context)
+        val messages = db.messages()
         dao = messages
+        favoriteDao = db.favorites()
         scope.launch {
             runCatching { messages.prune(System.currentTimeMillis() - HISTORY_RETENTION_MS) }
+        }
+    }
+
+    // --- Channel browser / search / favorites --------------------------------
+
+    /** Fire a LIST request; [elist] is an optional server-side ELIST filter. */
+    fun requestChannelList(elist: String? = null) {
+        val s = session ?: return
+        _channelList.value = ChannelListState(loading = true, lastQuery = elist.orEmpty())
+        scope.launch { runCatching { s.listChannels(elist) } }
+    }
+
+    fun requestWhois(nick: String) {
+        val s = session ?: return
+        scope.launch { runCatching { s.whois(nick) } }
+    }
+
+    /** Full-text search over stored history. Empty query returns nothing. */
+    suspend fun searchMessages(query: String, limit: Int = 100): List<SearchResult> {
+        val d = dao ?: return emptyList()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return emptyList()
+        // Prefix-match the final token; escape quotes for the FTS MATCH grammar.
+        val match = trimmed.replace("\"", "").split(Regex("\\s+"))
+            .joinToString(" ") { "$it*" }
+        return runCatching { d.search(match, limit) }.getOrDefault(emptyList())
+            .map { SearchResult(it.target, it.toChatLine(nextId.getAndIncrement())) }
+    }
+
+    fun toggleFavorite(channel: String, isFavorite: Boolean) {
+        val d = favoriteDao ?: return
+        scope.launch {
+            runCatching {
+                if (isFavorite) d.add(FavoriteChannel(channel, System.currentTimeMillis()))
+                else d.remove(channel)
+            }
         }
     }
 
@@ -120,6 +176,15 @@ object IrcRepository {
     }
 
     fun selectTarget(target: String) = _ui.update { it.copy(currentTarget = target) }
+
+    /**
+     * Open a conversation that may not be in the tab list yet (a DM from WHOIS,
+     * a search result): register the target, select it, and load its history.
+     */
+    fun openConversation(target: String) {
+        ensureTarget(target, select = true)
+        loadHistory(target)
+    }
 
     /** Send user input to the current target: plain message or slash command. */
     fun send(input: String) {
@@ -222,7 +287,7 @@ object IrcRepository {
                     appendSystem(event.channel, "you joined ${event.channel}")
                 } else {
                     appendSystem(event.channel, "${event.nick} joined")
-                    bumpMembers(event.channel, +1)
+                    addMember(event.channel, event.nick)
                 }
             }
 
@@ -231,26 +296,43 @@ object IrcRepository {
                     removeTarget(event.channel)
                 } else {
                     appendSystem(event.channel, "${event.nick} left")
-                    bumpMembers(event.channel, -1)
+                    removeMember(event.channel, event.nick)
                 }
             }
 
-            is IrcEvent.Quit ->
-                _ui.value.targets.forEach { t -> clearTyping(t, event.nick) }
+            is IrcEvent.Quit -> {
+                _ui.value.targets.forEach { t ->
+                    clearTyping(t, event.nick)
+                    removeMember(t, event.nick)
+                }
+            }
 
             is IrcEvent.NickChanged -> {
                 if (event.to == session?.currentNick) _ui.update { it.copy(nick = event.to) }
                 _ui.value.targets.forEach { t ->
+                    renameMember(t, event.from, event.to)
                     appendSystem(t, "${event.from} is now ${event.to}")
                 }
             }
 
-            is IrcEvent.Names ->
+            is IrcEvent.Names -> {
+                val members = event.nicks.map { Member.parse(it) }.sortedWith(memberOrder)
                 _ui.update {
-                    it.copy(memberCount = it.memberCount + (event.channel to event.nicks.size))
+                    it.copy(membersByTarget = it.membersByTarget + (event.channel to members))
                 }
+            }
 
             is IrcEvent.Topic -> appendSystem(event.channel, "topic: ${event.topic}")
+
+            is IrcEvent.ChannelListItem ->
+                _channelList.update {
+                    it.copy(items = it.items + ChannelInfo(event.channel, event.users, event.topic))
+                }
+
+            is IrcEvent.ChannelListEnd ->
+                _channelList.update { it.copy(loading = false) }
+
+            is IrcEvent.Whois -> _whois.tryEmit(event)
 
             is IrcEvent.Typing -> {
                 val add = event.state == TypingState.ACTIVE
@@ -412,10 +494,34 @@ object IrcRepository {
         }
     }
 
-    private fun bumpMembers(channel: String, delta: Int) {
+    private val memberOrder = compareBy<Member> { it.rank }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.nick }
+
+    private fun addMember(channel: String, nick: String) {
         _ui.update { state ->
-            val count = state.memberCount[channel] ?: return@update state
-            state.copy(memberCount = state.memberCount + (channel to (count + delta).coerceAtLeast(0)))
+            val current = state.membersByTarget[channel] ?: return@update state
+            if (current.any { it.nick.equals(nick, true) }) return@update state
+            val updated = (current + Member(nick, null)).sortedWith(memberOrder)
+            state.copy(membersByTarget = state.membersByTarget + (channel to updated))
+        }
+    }
+
+    private fun removeMember(channel: String, nick: String) {
+        _ui.update { state ->
+            val current = state.membersByTarget[channel] ?: return@update state
+            val updated = current.filterNot { it.nick.equals(nick, true) }
+            state.copy(membersByTarget = state.membersByTarget + (channel to updated))
+        }
+    }
+
+    private fun renameMember(channel: String, from: String, to: String) {
+        _ui.update { state ->
+            val current = state.membersByTarget[channel] ?: return@update state
+            if (current.none { it.nick.equals(from, true) }) return@update state
+            val updated = current
+                .map { if (it.nick.equals(from, true)) it.copy(nick = to) else it }
+                .sortedWith(memberOrder)
+            state.copy(membersByTarget = state.membersByTarget + (channel to updated))
         }
     }
 
