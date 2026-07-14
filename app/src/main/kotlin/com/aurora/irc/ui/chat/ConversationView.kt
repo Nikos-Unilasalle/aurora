@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aurora.irc.TypingState
 import com.aurora.irc.ui.theme.AuroraPinkLight
+import com.aurora.irc.ui.theme.AuroraSun
 import com.aurora.irc.ui.theme.AuroraTealLight
 import com.aurora.irc.ui.theme.AuroraVioletLight
 import java.time.ZoneId
@@ -88,15 +89,35 @@ fun ConversationView(
     firstUnreadId: Long? = null,
     onToggleReaction: (msgid: String, emoji: String) -> Unit = { _, _ -> },
     onTyping: (TypingState) -> Unit = {},
+    focusText: String? = null,
+    focusAtMillis: Long? = null,
+    onFocusConsumed: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var replyingTo by remember { mutableStateOf<ChatLine?>(null) }
+    var highlightId by remember { mutableStateOf<Long?>(null) }
 
     // Resolve reply targets and reaction lookups by msgid.
     val byMsgid = remember(lines) { lines.mapNotNull { l -> l.msgid?.let { it to l } }.toMap() }
 
+    // Auto-scroll to newest, unless a search focus is pending.
     LaunchedEffect(lines.size) {
-        if (lines.isNotEmpty()) listState.animateScrollToItem(lines.lastIndex)
+        if (focusText == null && lines.isNotEmpty()) listState.animateScrollToItem(lines.lastIndex)
+    }
+
+    // Jump to and flash a message opened from search.
+    LaunchedEffect(focusText, focusAtMillis, lines.size) {
+        if (focusText == null) return@LaunchedEffect
+        val idx = lines.indexOfFirst {
+            it.text == focusText && it.at.toEpochMilli() == focusAtMillis
+        }
+        if (idx >= 0) {
+            listState.animateScrollToItem(idx)
+            highlightId = lines[idx].id
+            onFocusConsumed()
+            kotlinx.coroutines.delay(2500)
+            highlightId = null
+        }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -114,6 +135,7 @@ fun ConversationView(
                         line = line,
                         parent = line.replyTo?.let { byMsgid[it] },
                         showImagePreviews = showImagePreviews,
+                        highlighted = line.id == highlightId,
                         onReply = { replyingTo = line },
                         onToggleReaction = onToggleReaction,
                     )
@@ -154,6 +176,7 @@ private fun MessageBubble(
     line: ChatLine,
     parent: ChatLine?,
     showImagePreviews: Boolean,
+    highlighted: Boolean,
     onReply: () -> Unit,
     onToggleReaction: (String, String) -> Unit,
 ) {
@@ -166,7 +189,17 @@ private fun MessageBubble(
         bottomEnd = if (line.isSelf) 4.dp else 18.dp,
     )
 
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (highlighted) Modifier.background(
+                    AuroraSun.copy(alpha = 0.28f),
+                    RoundedCornerShape(12.dp),
+                ) else Modifier,
+            ),
+        horizontalAlignment = alignment,
+    ) {
         if (!line.isSelf) {
             Text(
                 line.sender,

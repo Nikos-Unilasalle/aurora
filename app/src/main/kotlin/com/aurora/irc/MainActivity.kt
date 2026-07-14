@@ -84,6 +84,8 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
 
     var route by rememberSaveable { mutableStateOf(Route.CHAT) }
     var whois by remember { mutableStateOf<IrcEvent.Whois?>(null) }
+    // (target, text, epochMillis) of a search result to scroll to, once.
+    var focus by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
 
     // Surface WHOIS results as a bottom sheet.
     LaunchedEffect(Unit) {
@@ -157,6 +159,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 nicks = state.membersByTarget.values.flatten().map { it.nick }.distinct(),
                 onOpenResult = { result ->
                     viewModel.openConversation(result.target)
+                    focus = Triple(result.target, result.line.text, result.line.at.toEpochMilli())
                     route = Route.CHAT
                 },
                 onOpenChannel = { channel ->
@@ -214,6 +217,9 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onTyping = viewModel::sendTyping,
                 unreadMentions = unreadMentions,
                 hasDigest = digest.isNotEmpty(),
+                focusText = focus?.takeIf { it.first == state.currentTarget }?.second,
+                focusAtMillis = focus?.takeIf { it.first == state.currentTarget }?.third,
+                onFocusConsumed = { focus = null },
                 showImagePreviews = prefs.imagePreviews,
             )
         }

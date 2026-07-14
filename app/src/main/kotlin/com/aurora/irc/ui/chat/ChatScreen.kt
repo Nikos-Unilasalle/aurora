@@ -72,6 +72,9 @@ fun ChatScreen(
     onTyping: (com.aurora.irc.TypingState) -> Unit,
     unreadMentions: Int = 0,
     hasDigest: Boolean = false,
+    focusText: String? = null,
+    focusAtMillis: Long? = null,
+    onFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
     showImagePreviews: Boolean = true,
 ) {
@@ -169,6 +172,9 @@ fun ChatScreen(
                     state.currentTarget?.let { onToggleReaction(it, msgid, emoji) }
                 },
                 onTyping = onTyping,
+                focusText = focusText,
+                focusAtMillis = focusAtMillis,
+                onFocusConsumed = onFocusConsumed,
             )
         }
     }
