@@ -32,13 +32,11 @@ class IrcForegroundService : Service() {
 
     private companion object {
         const val CHANNEL_STATUS = "connection_status"
-        const val CHANNEL_MENTIONS = "mentions"
         const val NOTIFICATION_ID_STATUS = 1
         const val ACTION_DISCONNECT = "com.aurora.irc.DISCONNECT"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var mentionId = 1000
 
     override fun onCreate() {
         super.onCreate()
@@ -95,7 +93,9 @@ class IrcForegroundService : Service() {
     private fun observeMentions() {
         scope.launch {
             IrcRepository.mentions.collect { mention ->
-                if (!IrcRepository.isAppVisible) postMentionNotification(mention)
+                if (!IrcRepository.isAppVisible) {
+                    NotificationHelper.postConversation(this@IrcForegroundService, mention.target)
+                }
             }
         }
     }
@@ -113,10 +113,13 @@ class IrcForegroundService : Service() {
         )
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_MENTIONS,
+                NotificationHelper.CHANNEL_MENTIONS,
                 "Mentions",
                 NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "Quelqu'un vous mentionne ou vous écrit" },
+            ).apply {
+                description = "Quelqu'un vous mentionne ou vous écrit"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setAllowBubbles(true)
+            },
         )
     }
 
@@ -153,20 +156,6 @@ class IrcForegroundService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(0, "Se déconnecter", disconnectIntent)
             .build()
-    }
-
-    private fun postMentionNotification(mention: Mention) {
-        val notification = NotificationCompat.Builder(this, CHANNEL_MENTIONS)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("${mention.sender} · ${mention.target}")
-            .setContentText(mention.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(mention.text))
-            .setContentIntent(openAppIntent())
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .build()
-        notifyIfAllowed(mentionId++, notification)
     }
 
     private fun notifyIfAllowed(id: Int, notification: android.app.Notification) {

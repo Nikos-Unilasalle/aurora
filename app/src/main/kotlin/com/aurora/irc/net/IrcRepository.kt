@@ -92,30 +92,37 @@ object IrcRepository {
 
     fun selectTarget(target: String) = _ui.update { it.copy(currentTarget = target) }
 
-    /** Send user input: plain message, or a small set of slash commands. */
+    /** Send user input to the current target: plain message or slash command. */
     fun send(input: String) {
         val target = _ui.value.currentTarget ?: return
         val s = session ?: return
+        when {
+            input.startsWith("/join ") -> scope.launch {
+                runCatching {
+                    normalizeChannel(input.removePrefix("/join "))?.let { s.join(it) }
+                }.onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
+            }
+            input.startsWith("/nick ") -> scope.launch {
+                runCatching { s.changeNick(input.removePrefix("/nick ").trim()) }
+                    .onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
+            }
+            input.startsWith("/me ") -> sendTo(target, input.removePrefix("/me "), isAction = true)
+            else -> sendTo(target, input)
+        }
+    }
+
+    /**
+     * Send a message to an explicit target (notification inline reply, bubble).
+     * Echoes locally right away so callers can re-render synchronously.
+     */
+    fun sendTo(target: String, text: String, isAction: Boolean = false) {
+        val s = session ?: return
+        ensureTarget(target)
+        appendSelfEcho(target, text, isAction)
         scope.launch {
             runCatching {
-                when {
-                    input.startsWith("/join ") -> {
-                        normalizeChannel(input.removePrefix("/join "))?.let { s.join(it) }
-                    }
-                    input.startsWith("/nick ") -> s.changeNick(input.removePrefix("/nick ").trim())
-                    input.startsWith("/me ") -> {
-                        val text = input.removePrefix("/me ")
-                        s.sendAction(target, text)
-                        appendSelfEcho(target, text, isAction = true)
-                    }
-                    else -> {
-                        s.sendMessage(target, input)
-                        appendSelfEcho(target, input, isAction = false)
-                    }
-                }
-            }.onFailure { e ->
-                appendSystem(target, "send failed: ${e.message}")
-            }
+                if (isAction) s.sendAction(target, text) else s.sendMessage(target, text)
+            }.onFailure { e -> appendSystem(target, "send failed: ${e.message}") }
         }
     }
 

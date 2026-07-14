@@ -24,6 +24,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".BubbleActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:theme="@style/Theme.Aurora" />
+
+        <receiver
+            android:name=".net.ReplyReceiver"
+            android:exported="false" />
+
         <service
             android:name=".net.IrcForegroundService"
             android:exported="false"
