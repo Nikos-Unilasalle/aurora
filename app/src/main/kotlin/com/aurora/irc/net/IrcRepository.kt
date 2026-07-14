@@ -505,11 +505,7 @@ object IrcRepository {
         val nick = _ui.value.nick
         if (nick.isEmpty()) return
         val isDm = !event.target.startsWith("#")
-        val words = (listOf(nick) + highlightKeywords).filter { it.isNotBlank() }
-        val highlighted = words.any { word ->
-            Regex("\\b${Regex.escape(word)}\\b", RegexOption.IGNORE_CASE)
-                .containsMatchIn(event.text)
-        }
+        val highlighted = MentionMatcher.isHighlight(event.text, nick, highlightKeywords)
         if (isDm || highlighted) {
             _mentions.tryEmit(Mention(event.target, event.sender, event.text))
             addToInbox(event)
@@ -542,21 +538,11 @@ object IrcRepository {
 
     /** Summarize per conversation what arrived after [sinceMs] (epoch millis). */
     private fun computeDigest(sinceMs: Long) {
-        val since = Instant.ofEpochMilli(sinceMs)
-        val myNick = _ui.value.nick
-        val entries = _ui.value.linesByTarget.mapNotNull { (target, lines) ->
-            val fresh = lines.filter { !it.isSystem && !it.isSelf && it.at.isAfter(since) }
-            if (fresh.isEmpty()) return@mapNotNull null
-            val mentioned = myNick.isNotEmpty() && fresh.any {
-                Regex("\\b${Regex.escape(myNick)}\\b", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(it.text)
-            }
-            val topSenders = fresh.groupingBy { it.sender }.eachCount()
-                .entries.sortedByDescending { it.value }.take(3)
-                .map { it.key to it.value }
-            DigestEntry(target, fresh.size, mentioned, topSenders)
-        }.sortedWith(compareByDescending<DigestEntry> { it.mentioned }.thenByDescending { it.messageCount })
-        _digest.value = entries
+        _digest.value = DigestCalculator.compute(
+            _ui.value.linesByTarget,
+            Instant.ofEpochMilli(sinceMs),
+            _ui.value.nick,
+        )
     }
 
     // --- State helpers ------------------------------------------------------------
@@ -611,12 +597,11 @@ object IrcRepository {
 
     /** Same sender + text within [DEDUP_WINDOW_SEC] of an existing line. */
     private fun isDuplicate(target: String, line: ChatLine): Boolean =
-        _ui.value.linesByTarget[target].orEmpty().any { existing ->
-            !existing.isSystem &&
-                existing.sender == line.sender &&
-                existing.text == line.text &&
-                kotlin.math.abs(existing.at.epochSecond - line.at.epochSecond) <= DEDUP_WINDOW_SEC
-        }
+        MessageDedup.isDuplicate(
+            _ui.value.linesByTarget[target].orEmpty(),
+            line,
+            DEDUP_WINDOW_SEC,
+        )
 
     private fun appendLine(target: String, line: ChatLine) {
         _ui.update { state ->

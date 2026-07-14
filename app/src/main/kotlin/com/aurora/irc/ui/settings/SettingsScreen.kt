@@ -110,8 +110,8 @@ fun SettingsScreen(
 
             SwitchRow(
                 title = "Aperçus d'images",
-                subtitle = "Afficher les images liées dans les messages " +
-                    "(charge l'URL depuis son hébergeur)",
+                subtitle = "Charge les images liées depuis leur hébergeur — " +
+                    "révèle ton adresse IP à des sites tiers",
                 checked = prefs.imagePreviews,
                 enabled = true,
                 onChange = onImagePreviewsChange,

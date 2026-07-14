@@ -22,7 +22,9 @@ data class AuroraPrefs(
     val theme: ThemeMode = ThemeMode.LIGHT,
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
-    val imagePreviews: Boolean = true,
+    // Default OFF: auto-loading images from untrusted IRC messages would leak
+    // the user's IP to arbitrary hosts (tracking pixels). Opt-in in Settings.
+    val imagePreviews: Boolean = false,
     val highlightKeywords: List<String> = emptyList(),
     val nick: String = "",
     val channel: String = "##aurora-lounge",
@@ -44,7 +46,6 @@ object PrefsRepository {
     private val KEY_NICK = stringPreferencesKey("nick")
     private val KEY_CHANNEL = stringPreferencesKey("channel")
     private val KEY_SASL_ACCOUNT = stringPreferencesKey("sasl_account")
-    private val KEY_SASL_PASSWORD = stringPreferencesKey("sasl_password")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var store: DataStore<Preferences>? = null
@@ -70,9 +71,10 @@ object PrefsRepository {
         it[KEY_CHANNEL] = channel
     }
 
-    fun setSasl(account: String, password: String) = edit {
-        it[KEY_SASL_ACCOUNT] = account
-        it[KEY_SASL_PASSWORD] = password
+    fun setSasl(account: String, password: String) {
+        edit { it[KEY_SASL_ACCOUNT] = account }
+        // Password never touches plaintext DataStore — encrypted at rest.
+        SecureStore.setSaslPassword(password)
     }
 
     private fun edit(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
@@ -85,12 +87,12 @@ object PrefsRepository {
             ?: ThemeMode.LIGHT,
         amoled = prefs[KEY_AMOLED] ?: false,
         dynamicColor = prefs[KEY_DYNAMIC] ?: false,
-        imagePreviews = prefs[KEY_IMAGE_PREVIEWS] ?: true,
+        imagePreviews = prefs[KEY_IMAGE_PREVIEWS] ?: false,
         highlightKeywords = prefs[KEY_HIGHLIGHTS]?.split("\n")?.filter { it.isNotBlank() }
             ?: emptyList(),
         nick = prefs[KEY_NICK].orEmpty(),
         channel = prefs[KEY_CHANNEL] ?: "##aurora-lounge",
         saslAccount = prefs[KEY_SASL_ACCOUNT].orEmpty(),
-        saslPassword = prefs[KEY_SASL_PASSWORD].orEmpty(),
+        saslPassword = SecureStore.saslPassword(),
     )
 }
