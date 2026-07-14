@@ -42,6 +42,7 @@ fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onImagePreviewsChange: (Boolean) -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -94,6 +95,19 @@ fun SettingsScreen(
                 checked = prefs.dynamicColor,
                 enabled = true,
                 onChange = onDynamicColorChange,
+            )
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+            SectionTitle("Contenu")
+
+            SwitchRow(
+                title = "Aperçus d'images",
+                subtitle = "Afficher les images liées dans les messages " +
+                    "(charge l'URL depuis son hébergeur)",
+                checked = prefs.imagePreviews,
+                enabled = true,
+                onChange = onImagePreviewsChange,
             )
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

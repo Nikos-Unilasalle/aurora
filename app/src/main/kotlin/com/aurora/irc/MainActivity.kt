@@ -86,6 +86,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onThemeChange = PrefsRepository::setTheme,
                 onAmoledChange = PrefsRepository::setAmoled,
                 onDynamicColorChange = PrefsRepository::setDynamicColor,
+                onImagePreviewsChange = PrefsRepository::setImagePreviews,
                 onDisconnect = {
                     viewModel.disconnect()
                     showSettings = false
@@ -111,6 +112,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onSend = viewModel::send,
                 onSelectTarget = viewModel::selectTarget,
                 onOpenSettings = { showSettings = true },
+                showImagePreviews = prefs.imagePreviews,
             )
         }
     }

@@ -39,6 +39,7 @@ fun ChatScreen(
     onSelectTarget: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    showImagePreviews: Boolean = true,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -79,6 +80,7 @@ fun ChatScreen(
             enabled = state.connection == ConnectionState.CONNECTED,
             onSend = onSend,
             modifier = Modifier.padding(padding),
+            showImagePreviews = showImagePreviews,
         )
     }
 }

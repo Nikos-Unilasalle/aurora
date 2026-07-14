@@ -53,14 +53,14 @@ class BubbleActivity : ComponentActivity() {
                 dynamicColor = prefs.dynamicColor,
                 amoled = prefs.amoled,
             ) {
-                BubbleConversation(target)
+                BubbleConversation(target, prefs.imagePreviews)
             }
         }
     }
 }
 
 @Composable
-private fun BubbleConversation(target: String) {
+private fun BubbleConversation(target: String, showImagePreviews: Boolean) {
     val state by IrcRepository.ui.collectAsState()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -75,6 +75,7 @@ private fun BubbleConversation(target: String) {
                 lines = state.linesByTarget[target].orEmpty(),
                 enabled = state.connection == ConnectionState.CONNECTED,
                 onSend = { text -> IrcRepository.sendTo(target, text) },
+                showImagePreviews = showImagePreviews,
             )
         }
     }

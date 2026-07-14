@@ -22,6 +22,7 @@ data class AuroraPrefs(
     val theme: ThemeMode = ThemeMode.LIGHT,
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
+    val imagePreviews: Boolean = true,
     val nick: String = "",
     val channel: String = "##aurora-lounge",
 )
@@ -34,6 +35,7 @@ object PrefsRepository {
     private val KEY_THEME = stringPreferencesKey("theme")
     private val KEY_AMOLED = booleanPreferencesKey("amoled")
     private val KEY_DYNAMIC = booleanPreferencesKey("dynamic_color")
+    private val KEY_IMAGE_PREVIEWS = booleanPreferencesKey("image_previews")
     private val KEY_NICK = stringPreferencesKey("nick")
     private val KEY_CHANNEL = stringPreferencesKey("channel")
 
@@ -50,6 +52,7 @@ object PrefsRepository {
     fun setTheme(mode: ThemeMode) = edit { it[KEY_THEME] = mode.name }
     fun setAmoled(enabled: Boolean) = edit { it[KEY_AMOLED] = enabled }
     fun setDynamicColor(enabled: Boolean) = edit { it[KEY_DYNAMIC] = enabled }
+    fun setImagePreviews(enabled: Boolean) = edit { it[KEY_IMAGE_PREVIEWS] = enabled }
 
     fun setIdentity(nick: String, channel: String) = edit {
         it[KEY_NICK] = nick
@@ -66,6 +69,7 @@ object PrefsRepository {
             ?: ThemeMode.LIGHT,
         amoled = prefs[KEY_AMOLED] ?: false,
         dynamicColor = prefs[KEY_DYNAMIC] ?: false,
+        imagePreviews = prefs[KEY_IMAGE_PREVIEWS] ?: true,
         nick = prefs[KEY_NICK].orEmpty(),
         channel = prefs[KEY_CHANNEL] ?: "##aurora-lounge",
     )

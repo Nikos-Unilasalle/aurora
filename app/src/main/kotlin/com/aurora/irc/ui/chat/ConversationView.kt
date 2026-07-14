@@ -1,6 +1,7 @@
 package com.aurora.irc.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -33,11 +35,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.aurora.irc.ui.theme.AuroraPinkLight
 import com.aurora.irc.ui.theme.AuroraTealLight
 import com.aurora.irc.ui.theme.AuroraVioletLight
@@ -64,6 +70,7 @@ fun ConversationView(
     enabled: Boolean,
     onSend: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showImagePreviews: Boolean = true,
 ) {
     val listState = rememberLazyListState()
 
@@ -79,7 +86,7 @@ fun ConversationView(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(lines, key = { it.id }) { line ->
-                if (line.isSystem) SystemLine(line) else MessageBubble(line)
+                if (line.isSystem) SystemLine(line) else MessageBubble(line, showImagePreviews)
             }
         }
         MessageInput(onSend = onSend, enabled = enabled)
@@ -87,7 +94,7 @@ fun ConversationView(
 }
 
 @Composable
-private fun MessageBubble(line: ChatLine) {
+private fun MessageBubble(line: ChatLine, showImagePreviews: Boolean) {
     val alignment = if (line.isSelf) Alignment.End else Alignment.Start
     val shape = RoundedCornerShape(
         topStart = 18.dp,
@@ -117,11 +124,15 @@ private fun MessageBubble(line: ChatLine) {
                 shape = shape,
             )
         val textColor = if (line.isSelf) Color.White else InkOnPastel
+        val linkColor = if (line.isSelf) Color.White else AuroraVioletLight
 
         Box(bubbleModifier) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 val body = if (line.isAction) "✳ ${line.sender} ${line.text}" else line.text
-                Text(body, color = textColor, style = MaterialTheme.typography.bodyLarge)
+                MessageText(body, color = textColor, linkColor = linkColor)
+                if (showImagePreviews) {
+                    firstImageUrl(line.text)?.let { url -> InlineImage(url) }
+                }
                 Text(
                     timeFmt.format(line.at),
                     style = MaterialTheme.typography.labelSmall,
@@ -131,6 +142,22 @@ private fun MessageBubble(line: ChatLine) {
             }
         }
     }
+}
+
+@Composable
+private fun InlineImage(url: String) {
+    val uriHandler = LocalUriHandler.current
+    AsyncImage(
+        model = url,
+        contentDescription = "Image partagée",
+        contentScale = ContentScale.FillWidth,
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { uriHandler.openUri(url) },
+    )
 }
 
 @Composable
