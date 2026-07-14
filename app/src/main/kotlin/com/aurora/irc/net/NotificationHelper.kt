@@ -18,6 +18,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.aurora.irc.BubbleActivity
 import com.aurora.irc.MainActivity
+import com.aurora.irc.R
 import kotlin.math.abs
 
 /**
@@ -66,7 +67,7 @@ object NotificationHelper {
         pushConversationShortcut(context, target)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MENTIONS)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_notification)
             .setStyle(style)
             .setShortcutId(shortcutId(target))
             .setBubbleMetadata(bubbleMetadata(context, target))

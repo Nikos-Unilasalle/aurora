@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aurora.irc.ConnectionState
 import com.aurora.irc.MainActivity
+import com.aurora.irc.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,7 +147,7 @@ class IrcForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Aurora")
             .setContentText(text)
             .setContentIntent(openAppIntent())

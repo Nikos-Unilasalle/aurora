@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- White speech bubble with tail, centered in the adaptive safe zone. -->
+    <path
+        android:pathData="M44,38 h20 a10,10 0 0 1 10,10 v10 a10,10 0 0 1 -10,10 h-8 l-11,11 v-11 h-1 a10,10 0 0 1 -10,-10 v-10 a10,10 0 0 1 10,-10 z"
+        android:fillColor="#FFFFFFFF" />
+    <!-- Typing dots in the Aurora palette. -->
+    <path
+        android:pathData="M46,53 m-3.4,0 a3.4,3.4 0 1,1 6.8,0 a3.4,3.4 0 1,1 -6.8,0"
+        android:fillColor="#FF00A896" />
+    <path
+        android:pathData="M54,53 m-3.4,0 a3.4,3.4 0 1,1 6.8,0 a3.4,3.4 0 1,1 -6.8,0"
+        android:fillColor="#FF6C5CE7" />
+    <path
+        android:pathData="M62,53 m-3.4,0 a3.4,3.4 0 1,1 6.8,0 a3.4,3.4 0 1,1 -6.8,0"
+        android:fillColor="#FFFF5D8F" />
+</vector>
