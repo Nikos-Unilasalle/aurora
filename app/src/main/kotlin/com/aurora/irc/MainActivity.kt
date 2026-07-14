@@ -32,11 +32,14 @@ import com.aurora.irc.ui.channels.ChannelBrowserScreen
 import com.aurora.irc.ui.chat.ChatScreen
 import com.aurora.irc.ui.chat.WhoisSheet
 import com.aurora.irc.ui.connect.ConnectScreen
+import com.aurora.irc.ui.insights.DigestScreen
+import com.aurora.irc.ui.insights.MediaGalleryScreen
+import com.aurora.irc.ui.insights.MentionInboxScreen
 import com.aurora.irc.ui.search.SearchScreen
 import com.aurora.irc.ui.settings.SettingsScreen
 import com.aurora.irc.ui.theme.AuroraTheme
 
-private enum class Route { CHAT, SETTINGS, CHANNELS, SEARCH }
+private enum class Route { CHAT, SETTINGS, CHANNELS, SEARCH, MENTIONS, DIGEST, GALLERY }
 
 class MainActivity : ComponentActivity() {
 
@@ -52,11 +55,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        IrcRepository.isAppVisible = true
+        IrcRepository.onForeground()
     }
 
     override fun onPause() {
-        IrcRepository.isAppVisible = false
+        IrcRepository.onBackground()
         super.onPause()
     }
 
@@ -74,7 +77,10 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
     val prefs by PrefsRepository.flow.collectAsState(initial = AuroraPrefs())
     val channelList by viewModel.channelList.collectAsState()
     val favorites by viewModel.favorites.collectAsState(initial = emptyList())
+    val mentionInbox by viewModel.mentionInbox.collectAsState()
+    val digest by viewModel.digest.collectAsState()
     val context = LocalContext.current
+    val unreadMentions = mentionInbox.count { !it.read }
 
     var route by rememberSaveable { mutableStateOf(Route.CHAT) }
     var whois by remember { mutableStateOf<IrcEvent.Whois?>(null) }
@@ -144,6 +150,32 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 },
             )
 
+            route == Route.MENTIONS -> MentionInboxScreen(
+                mentions = mentionInbox,
+                onBack = { route = Route.CHAT },
+                onMarkAllRead = viewModel::markAllMentionsRead,
+                onOpen = { target ->
+                    viewModel.openConversation(target)
+                    route = Route.CHAT
+                },
+            )
+
+            route == Route.DIGEST -> DigestScreen(
+                entries = digest,
+                onBack = { viewModel.clearDigest(); route = Route.CHAT },
+                onOpen = { target ->
+                    viewModel.openConversation(target)
+                    viewModel.clearDigest()
+                    route = Route.CHAT
+                },
+            )
+
+            route == Route.GALLERY -> MediaGalleryScreen(
+                target = state.currentTarget.orEmpty(),
+                lines = state.currentLines,
+                onBack = { route = Route.CHAT },
+            )
+
             else -> ChatScreen(
                 state = state,
                 onSend = viewModel::send,
@@ -154,7 +186,12 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                     route = Route.CHANNELS
                 },
                 onOpenSearch = { route = Route.SEARCH },
+                onOpenMentions = { route = Route.MENTIONS },
+                onOpenDigest = { route = Route.DIGEST },
+                onOpenGallery = { route = Route.GALLERY },
                 onWhois = viewModel::requestWhois,
+                unreadMentions = unreadMentions,
+                hasDigest = digest.isNotEmpty(),
                 showImagePreviews = prefs.imagePreviews,
             )
         }

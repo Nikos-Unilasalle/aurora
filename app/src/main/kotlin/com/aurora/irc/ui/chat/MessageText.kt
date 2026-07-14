@@ -15,14 +15,23 @@ private val URL_REGEX = Regex("""https?://[^\s<>"']+""")
 
 private val IMAGE_EXTENSIONS = listOf(".jpg", ".jpeg", ".png", ".gif", ".webp")
 
+private fun isImageUrl(url: String): Boolean {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return IMAGE_EXTENSIONS.any { path.endsWith(it) }
+}
+
 /** First direct-image URL in a message, if any — drives the inline preview. */
 fun firstImageUrl(text: String): String? =
     URL_REGEX.findAll(text)
         .map { it.value.trimEnd('.', ',', ')', ']') }
-        .firstOrNull { url ->
-            val path = url.substringBefore('?').substringBefore('#').lowercase()
-            IMAGE_EXTENSIONS.any { path.endsWith(it) }
-        }
+        .firstOrNull(::isImageUrl)
+
+/** Every direct-image URL in a message — feeds the per-channel media gallery. */
+fun imageUrls(text: String): List<String> =
+    URL_REGEX.findAll(text)
+        .map { it.value.trimEnd('.', ',', ')', ']') }
+        .filter(::isImageUrl)
+        .toList()
 
 /** Message body with URLs rendered as tappable, underlined links. */
 @Composable

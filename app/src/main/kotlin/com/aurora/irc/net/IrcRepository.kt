@@ -54,6 +54,7 @@ object IrcRepository {
     private const val HISTORY_RETENTION_MS = 30L * 24 * 60 * 60 * 1000 // 30 days
     private const val CHATHISTORY_FETCH = 50
     private const val DEDUP_WINDOW_SEC = 2L
+    private const val MAX_INBOX = 100
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -76,8 +77,36 @@ object IrcRepository {
     val favorites: Flow<List<FavoriteChannel>>
         get() = favoriteDao?.all() ?: emptyFlow()
 
+    /** Aggregated highlights across all conversations (newest first). */
+    private val _mentionInbox = MutableStateFlow<List<MentionItem>>(emptyList())
+    val mentionInbox: StateFlow<List<MentionItem>> = _mentionInbox.asStateFlow()
+
+    /** Per-conversation summary of activity while the app was backgrounded. */
+    private val _digest = MutableStateFlow<List<DigestEntry>>(emptyList())
+    val digest: StateFlow<List<DigestEntry>> = _digest.asStateFlow()
+
     /** Set by the Activity; mention notifications only fire when it's false. */
     @Volatile var isAppVisible: Boolean = false
+        private set
+
+    @Volatile private var awaySince: Long = 0
+
+    /** Called when the app becomes visible — builds the "while you were away" digest. */
+    fun onForeground() {
+        val since = awaySince
+        isAppVisible = true
+        if (since > 0) computeDigest(since)
+    }
+
+    /** Called when the app is backgrounded — starts the away clock. */
+    fun onBackground() {
+        isAppVisible = false
+        awaySince = System.currentTimeMillis()
+    }
+
+    fun clearDigest() {
+        _digest.value = emptyList()
+    }
 
     private val nextId = AtomicLong(0)
 
@@ -175,7 +204,10 @@ object IrcRepository {
         }
     }
 
-    fun selectTarget(target: String) = _ui.update { it.copy(currentTarget = target) }
+    fun selectTarget(target: String) {
+        _ui.update { it.copy(currentTarget = target) }
+        markMentionsRead(target)
+    }
 
     /**
      * Open a conversation that may not be in the tab list yet (a DM from WHOIS,
@@ -184,6 +216,7 @@ object IrcRepository {
     fun openConversation(target: String) {
         ensureTarget(target, select = true)
         loadHistory(target)
+        markMentionsRead(target)
     }
 
     /** Send user input to the current target: plain message or slash command. */
@@ -365,7 +398,51 @@ object IrcRepository {
             .containsMatchIn(event.text)
         if (isDm || highlighted) {
             _mentions.tryEmit(Mention(event.target, event.sender, event.text))
+            addToInbox(event)
         }
+    }
+
+    private fun addToInbox(event: IrcEvent.ChatMessage) {
+        val item = MentionItem(
+            id = nextId.getAndIncrement(),
+            target = event.target,
+            sender = event.sender,
+            text = event.text,
+            at = event.at,
+            read = isAppVisible && _ui.value.currentTarget == event.target,
+        )
+        _mentionInbox.update { (listOf(item) + it).take(MAX_INBOX) }
+    }
+
+    /** Mark a conversation's mentions as read (called when it's opened). */
+    private fun markMentionsRead(target: String) {
+        _mentionInbox.update { list ->
+            if (list.none { it.target == target && !it.read }) list
+            else list.map { if (it.target == target) it.copy(read = true) else it }
+        }
+    }
+
+    fun markAllMentionsRead() {
+        _mentionInbox.update { list -> list.map { it.copy(read = true) } }
+    }
+
+    /** Summarize per conversation what arrived after [sinceMs] (epoch millis). */
+    private fun computeDigest(sinceMs: Long) {
+        val since = Instant.ofEpochMilli(sinceMs)
+        val myNick = _ui.value.nick
+        val entries = _ui.value.linesByTarget.mapNotNull { (target, lines) ->
+            val fresh = lines.filter { !it.isSystem && !it.isSelf && it.at.isAfter(since) }
+            if (fresh.isEmpty()) return@mapNotNull null
+            val mentioned = myNick.isNotEmpty() && fresh.any {
+                Regex("\\b${Regex.escape(myNick)}\\b", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(it.text)
+            }
+            val topSenders = fresh.groupingBy { it.sender }.eachCount()
+                .entries.sortedByDescending { it.value }.take(3)
+                .map { it.key to it.value }
+            DigestEntry(target, fresh.size, mentioned, topSenders)
+        }.sortedWith(compareByDescending<DigestEntry> { it.mentioned }.thenByDescending { it.messageCount })
+        _digest.value = entries
     }
 
     // --- State helpers ------------------------------------------------------------

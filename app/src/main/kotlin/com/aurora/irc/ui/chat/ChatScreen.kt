@@ -15,9 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -32,7 +36,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -51,13 +59,19 @@ fun ChatScreen(
     onOpenSettings: () -> Unit,
     onOpenChannels: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenMentions: () -> Unit,
+    onOpenDigest: () -> Unit,
+    onOpenGallery: () -> Unit,
     onWhois: (String) -> Unit,
+    unreadMentions: Int = 0,
+    hasDigest: Boolean = false,
     modifier: Modifier = Modifier,
     showImagePreviews: Boolean = true,
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val isChannel = state.currentTarget?.startsWith("#") == true
+    var menuOpen by remember { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -107,9 +121,17 @@ fun ChatScreen(
                                     Icon(Icons.Filled.Group, contentDescription = "Membres")
                                 }
                             }
-                            IconButton(onClick = onOpenSettings) {
-                                Icon(Icons.Filled.Settings, contentDescription = "Réglages")
-                            }
+                            OverflowMenu(
+                                expanded = menuOpen,
+                                onToggle = { menuOpen = it },
+                                unreadMentions = unreadMentions,
+                                hasDigest = hasDigest,
+                                showGallery = isChannel,
+                                onOpenMentions = onOpenMentions,
+                                onOpenDigest = onOpenDigest,
+                                onOpenGallery = onOpenGallery,
+                                onOpenSettings = onOpenSettings,
+                            )
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -130,6 +152,52 @@ fun ChatScreen(
                 nickSuggestions = state.currentMembers.map { it.nick },
             )
         }
+    }
+}
+
+@Composable
+private fun OverflowMenu(
+    expanded: Boolean,
+    onToggle: (Boolean) -> Unit,
+    unreadMentions: Int,
+    hasDigest: Boolean,
+    showGallery: Boolean,
+    onOpenMentions: () -> Unit,
+    onOpenDigest: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    BadgedBox(
+        badge = { if (unreadMentions > 0) Badge { Text("$unreadMentions") } },
+    ) {
+        IconButton(onClick = { onToggle(true) }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Plus")
+        }
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { onToggle(false) }) {
+        DropdownMenuItem(
+            text = {
+                val label = if (unreadMentions > 0) "Mentions ($unreadMentions)" else "Mentions"
+                Text(label)
+            },
+            onClick = { onToggle(false); onOpenMentions() },
+        )
+        if (hasDigest) {
+            DropdownMenuItem(
+                text = { Text("Pendant ton absence") },
+                onClick = { onToggle(false); onOpenDigest() },
+            )
+        }
+        if (showGallery) {
+            DropdownMenuItem(
+                text = { Text("Galerie média") },
+                onClick = { onToggle(false); onOpenGallery() },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Réglages") },
+            onClick = { onToggle(false); onOpenSettings() },
+        )
     }
 }
 

@@ -20,6 +20,8 @@ class ChatViewModel : ViewModel() {
     val channelList: StateFlow<ChannelListState> = IrcRepository.channelList
     val whois: SharedFlow<IrcEvent.Whois> = IrcRepository.whois
     val favorites: Flow<List<FavoriteChannel>> = IrcRepository.favorites
+    val mentionInbox: StateFlow<List<MentionItem>> = IrcRepository.mentionInbox
+    val digest: StateFlow<List<DigestEntry>> = IrcRepository.digest
 
     fun connect(nick: String, firstChannel: String) = IrcRepository.connect(nick, firstChannel)
     fun disconnect() = IrcRepository.disconnect()
@@ -36,4 +38,7 @@ class ChatViewModel : ViewModel() {
         IrcRepository.searchMessages(query)
 
     fun openChannel(channel: String) = IrcRepository.send("/join $channel")
+
+    fun markAllMentionsRead() = IrcRepository.markAllMentionsRead()
+    fun clearDigest() = IrcRepository.clearDigest()
 }
