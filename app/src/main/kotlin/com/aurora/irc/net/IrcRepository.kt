@@ -218,9 +218,11 @@ object IrcRepository {
         connectJob?.cancel()
         historyLoaded.clear()
         hadSession = false
-        _ui.update {
-            ChatUiState() // Fresh state: back to the connect form, history dropped.
-        }
+        // Drop all transient state so a later session doesn't show stale data.
+        _ui.update { ChatUiState() }
+        _channelList.value = ChannelListState()
+        _mentionInbox.value = emptyList()
+        _digest.value = emptyList()
     }
 
     fun selectTarget(target: String) {

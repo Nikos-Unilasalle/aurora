@@ -76,6 +76,9 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            // Hide message content on the lock screen; show a redacted line.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(redactedPublicVersion(context, target))
             .setOnlyAlertOnce(pendingReply != null)
             .build()
 
@@ -84,6 +87,15 @@ object NotificationHelper {
     }
 
     // --- Building blocks ----------------------------------------------------------
+
+    /** Lock-screen face: shows there's activity, not who or what was said. */
+    private fun redactedPublicVersion(context: Context, target: String): android.app.Notification =
+        NotificationCompat.Builder(context, CHANNEL_MENTIONS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Aurora")
+            .setContentText(if (target.startsWith("#")) "Nouvelle mention" else "Nouveau message privé")
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
 
     private fun replyAction(context: Context, target: String): NotificationCompat.Action {
         val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Répondre").build()
