@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.aurora.irc.TypingState
 import com.aurora.irc.ui.theme.AuroraPinkLight
 import com.aurora.irc.ui.theme.AuroraTealLight
 import com.aurora.irc.ui.theme.AuroraVioletLight
@@ -86,6 +87,7 @@ fun ConversationView(
     nickSuggestions: List<String> = emptyList(),
     firstUnreadId: Long? = null,
     onToggleReaction: (msgid: String, emoji: String) -> Unit = { _, _ -> },
+    onTyping: (TypingState) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var replyingTo by remember { mutableStateOf<ChatLine?>(null) }
@@ -122,6 +124,7 @@ fun ConversationView(
         MessageInput(
             enabled = enabled,
             nickSuggestions = nickSuggestions,
+            onTyping = onTyping,
             onSend = { text ->
                 onSend(text, replyingTo?.msgid)
                 replyingTo = null
@@ -383,9 +386,18 @@ private fun MessageInput(
     onSend: (String) -> Unit,
     enabled: Boolean,
     nickSuggestions: List<String>,
+    onTyping: (TypingState) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var completion by remember { mutableStateOf<Completion?>(null) }
+
+    // IRCv3 +typing: ACTIVE on edit, DONE after a 4s idle gap or on send.
+    LaunchedEffect(text) {
+        if (text.isBlank() || text.startsWith("/")) return@LaunchedEffect
+        onTyping(TypingState.ACTIVE)
+        kotlinx.coroutines.delay(4000)
+        onTyping(TypingState.DONE)
+    }
 
     fun complete() {
         if (nickSuggestions.isEmpty()) return
@@ -483,6 +495,7 @@ private fun MessageInput(
                     val trimmed = text.trim()
                     if (trimmed.isNotEmpty()) {
                         onSend(trimmed)
+                        onTyping(TypingState.DONE)
                         text = ""
                         completion = null
                     }

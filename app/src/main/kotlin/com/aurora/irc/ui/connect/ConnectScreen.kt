@@ -43,12 +43,17 @@ fun ConnectScreen(
     isConnecting: Boolean,
     initialNick: String,
     initialChannel: String,
-    onConnect: (nick: String, channel: String) -> Unit,
+    initialSaslAccount: String,
+    initialSaslPassword: String,
+    onConnect: (nick: String, channel: String, saslAccount: String, saslPassword: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Re-seed the fields when stored preferences arrive asynchronously.
     var nick by rememberSaveable(initialNick) { mutableStateOf(initialNick) }
     var channel by rememberSaveable(initialChannel) { mutableStateOf(initialChannel) }
+    var saslAccount by rememberSaveable(initialSaslAccount) { mutableStateOf(initialSaslAccount) }
+    var saslPassword by rememberSaveable(initialSaslPassword) { mutableStateOf(initialSaslPassword) }
+    var showSasl by rememberSaveable { mutableStateOf(initialSaslAccount.isNotEmpty()) }
 
     Column(
         modifier = modifier
@@ -100,8 +105,39 @@ fun ConnectScreen(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                androidx.compose.material3.TextButton(
+                    onClick = { showSasl = !showSasl },
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.Start),
+                ) {
+                    Text(if (showSasl) "Masquer le compte (SASL)" else "Compte (SASL) — optionnel")
+                }
+                if (showSasl) {
+                    OutlinedTextField(
+                        value = saslAccount,
+                        onValueChange = { saslAccount = it.filter { c -> !c.isWhitespace() } },
+                        label = { Text("Compte NickServ") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = saslPassword,
+                        onValueChange = { saslPassword = it },
+                        label = { Text("Mot de passe") },
+                        singleLine = true,
+                        visualTransformation =
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 Button(
-                    onClick = { onConnect(nick, channel) },
+                    onClick = { onConnect(nick, channel, saslAccount, saslPassword) },
                     enabled = nick.isNotBlank() && channel.isNotBlank() && !isConnecting,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AuroraVioletLight),

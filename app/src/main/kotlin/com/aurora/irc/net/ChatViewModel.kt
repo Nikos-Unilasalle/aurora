@@ -23,8 +23,15 @@ class ChatViewModel : ViewModel() {
     val mentionInbox: StateFlow<List<MentionItem>> = IrcRepository.mentionInbox
     val digest: StateFlow<List<DigestEntry>> = IrcRepository.digest
 
-    fun connect(nick: String, firstChannel: String) = IrcRepository.connect(nick, firstChannel)
+    fun connect(
+        nick: String,
+        firstChannel: String,
+        saslAccount: String? = null,
+        saslPassword: String? = null,
+    ) = IrcRepository.connect(nick, firstChannel, saslAccount, saslPassword)
+
     fun disconnect() = IrcRepository.disconnect()
+    fun sendTyping(state: com.aurora.irc.TypingState) = IrcRepository.sendTyping(state)
     fun selectTarget(target: String) = IrcRepository.selectTarget(target)
     fun openConversation(target: String) = IrcRepository.openConversation(target)
     fun send(input: String) = IrcRepository.send(input)

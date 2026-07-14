@@ -26,6 +26,9 @@ data class AuroraPrefs(
     val highlightKeywords: List<String> = emptyList(),
     val nick: String = "",
     val channel: String = "##aurora-lounge",
+    val saslAccount: String = "",
+    /** Stored in plaintext DataStore — acceptable for an IRC client, but noted. */
+    val saslPassword: String = "",
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("aurora_prefs")
@@ -40,6 +43,8 @@ object PrefsRepository {
     private val KEY_HIGHLIGHTS = stringPreferencesKey("highlight_keywords")
     private val KEY_NICK = stringPreferencesKey("nick")
     private val KEY_CHANNEL = stringPreferencesKey("channel")
+    private val KEY_SASL_ACCOUNT = stringPreferencesKey("sasl_account")
+    private val KEY_SASL_PASSWORD = stringPreferencesKey("sasl_password")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var store: DataStore<Preferences>? = null
@@ -65,6 +70,11 @@ object PrefsRepository {
         it[KEY_CHANNEL] = channel
     }
 
+    fun setSasl(account: String, password: String) = edit {
+        it[KEY_SASL_ACCOUNT] = account
+        it[KEY_SASL_PASSWORD] = password
+    }
+
     private fun edit(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         val s = store ?: return
         scope.launch { s.edit { prefs -> transform(prefs) } }
@@ -80,5 +90,7 @@ object PrefsRepository {
             ?: emptyList(),
         nick = prefs[KEY_NICK].orEmpty(),
         channel = prefs[KEY_CHANNEL] ?: "##aurora-lounge",
+        saslAccount = prefs[KEY_SASL_ACCOUNT].orEmpty(),
+        saslPassword = prefs[KEY_SASL_PASSWORD].orEmpty(),
     )
 }

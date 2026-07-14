@@ -111,12 +111,15 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 isConnecting = state.connection == ConnectionState.CONNECTING,
                 initialNick = prefs.nick,
                 initialChannel = prefs.channel,
-                onConnect = { nick, channel ->
+                initialSaslAccount = prefs.saslAccount,
+                initialSaslPassword = prefs.saslPassword,
+                onConnect = { nick, channel, saslAccount, saslPassword ->
                     PrefsRepository.setIdentity(nick, channel)
+                    PrefsRepository.setSasl(saslAccount, saslPassword)
                     context.startForegroundService(
                         Intent(context, IrcForegroundService::class.java),
                     )
-                    viewModel.connect(nick, channel)
+                    viewModel.connect(nick, channel, saslAccount, saslPassword)
                 },
             )
 
@@ -208,6 +211,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onWhois = viewModel::requestWhois,
                 onToggleReaction = viewModel::toggleReaction,
                 onSetTopic = viewModel::setTopic,
+                onTyping = viewModel::sendTyping,
                 unreadMentions = unreadMentions,
                 hasDigest = digest.isNotEmpty(),
                 showImagePreviews = prefs.imagePreviews,

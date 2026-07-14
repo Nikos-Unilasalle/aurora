@@ -5,6 +5,7 @@ import com.aurora.irc.ConnectionState
 import com.aurora.irc.IrcEvent
 import com.aurora.irc.IrcSession
 import com.aurora.irc.Member
+import com.aurora.irc.SaslCredentials
 import com.aurora.irc.ServerConfig
 import com.aurora.irc.TypingState
 import com.aurora.irc.data.AuroraDb
@@ -171,10 +172,21 @@ object IrcRepository {
         }
     }
 
-    fun connect(nick: String, firstChannel: String) {
+    @Volatile private var saslCreds: SaslCredentials? = null
+
+    fun connect(
+        nick: String,
+        firstChannel: String,
+        saslAccount: String? = null,
+        saslPassword: String? = null,
+    ) {
         val cleanNick = nick.trim()
         val cleanChannel = normalizeChannel(firstChannel)
         if (cleanNick.isEmpty() || cleanChannel == null) return
+
+        saslCreds = if (!saslAccount.isNullOrBlank() && !saslPassword.isNullOrBlank()) {
+            SaslCredentials(saslAccount.trim(), saslPassword)
+        } else null
 
         wantConnected = true
         connectedAtMs = System.currentTimeMillis()
@@ -191,6 +203,13 @@ object IrcRepository {
         connectJob?.cancel()
         connectJob = scope.launch { runConnectLoop(cleanNick) }
         loadHistory(cleanChannel)
+    }
+
+    /** Relay the composer's typing state to the current target (IRCv3 +typing). */
+    fun sendTyping(state: TypingState) {
+        val s = session ?: return
+        val target = _ui.value.currentTarget ?: return
+        scope.launch { runCatching { s.sendTyping(target, state) } }
     }
 
     fun disconnect() {
@@ -318,6 +337,7 @@ object IrcRepository {
                 nick = nick,
                 realName = "Aurora IRC",
                 autoJoin = channels,
+                sasl = saslCreds,
             )
             val s = IrcSession(config)
             session = s

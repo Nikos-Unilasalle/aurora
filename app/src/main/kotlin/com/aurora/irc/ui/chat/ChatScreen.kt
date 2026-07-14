@@ -69,6 +69,7 @@ fun ChatScreen(
     onWhois: (String) -> Unit,
     onToggleReaction: (target: String, msgid: String, emoji: String) -> Unit,
     onSetTopic: (channel: String, topic: String) -> Unit,
+    onTyping: (com.aurora.irc.TypingState) -> Unit,
     unreadMentions: Int = 0,
     hasDigest: Boolean = false,
     modifier: Modifier = Modifier,
@@ -167,6 +168,7 @@ fun ChatScreen(
                 onToggleReaction = { msgid, emoji ->
                     state.currentTarget?.let { onToggleReaction(it, msgid, emoji) }
                 },
+                onTyping = onTyping,
             )
         }
     }
