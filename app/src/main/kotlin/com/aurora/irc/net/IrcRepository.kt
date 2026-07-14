@@ -326,6 +326,19 @@ object IrcRepository {
         scope.launch { runCatching { s.setTopic(channel, topic) } }
     }
 
+    /**
+     * Leave a conversation: PART a channel on the server (the Parted event then
+     * removes its tab), or just close a DM tab locally.
+     */
+    fun leaveTarget(target: String) {
+        if (target.startsWith("#")) {
+            val s = session ?: run { removeTarget(target); return }
+            scope.launch { runCatching { s.part(target) } }
+        } else {
+            removeTarget(target)
+        }
+    }
+
     /** Mark a conversation's newest line as read (clears its unread divider). */
     fun markRead(target: String) {
         val lastId = _ui.value.linesByTarget[target]?.lastOrNull()?.id ?: return

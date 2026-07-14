@@ -72,6 +72,7 @@ fun ChatScreen(
     onWhois: (String) -> Unit,
     onToggleReaction: (target: String, msgid: String, emoji: String) -> Unit,
     onSetTopic: (channel: String, topic: String) -> Unit,
+    onLeaveTarget: (target: String) -> Unit,
     onTyping: (com.aurora.irc.TypingState) -> Unit,
     onErrorShown: () -> Unit,
     unreadMentions: Int = 0,
@@ -151,9 +152,11 @@ fun ChatScreen(
                                 unreadMentions = unreadMentions,
                                 hasDigest = hasDigest,
                                 showGallery = isChannel,
+                                currentTarget = state.currentTarget,
                                 onOpenMentions = onOpenMentions,
                                 onOpenDigest = onOpenDigest,
                                 onOpenGallery = onOpenGallery,
+                                onLeaveTarget = onLeaveTarget,
                                 onOpenSettings = onOpenSettings,
                             )
                         },
@@ -253,9 +256,11 @@ private fun OverflowMenu(
     unreadMentions: Int,
     hasDigest: Boolean,
     showGallery: Boolean,
+    currentTarget: String?,
     onOpenMentions: () -> Unit,
     onOpenDigest: () -> Unit,
     onOpenGallery: () -> Unit,
+    onLeaveTarget: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     BadgedBox(
@@ -283,6 +288,13 @@ private fun OverflowMenu(
             DropdownMenuItem(
                 text = { Text("Galerie média") },
                 onClick = { onToggle(false); onOpenGallery() },
+            )
+        }
+        if (currentTarget != null) {
+            val isChannel = currentTarget.startsWith("#")
+            DropdownMenuItem(
+                text = { Text(if (isChannel) "Quitter $currentTarget" else "Fermer la conversation") },
+                onClick = { onToggle(false); onLeaveTarget(currentTarget) },
             )
         }
         DropdownMenuItem(

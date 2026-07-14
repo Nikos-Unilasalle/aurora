@@ -39,6 +39,7 @@ class ChatViewModel : ViewModel() {
     fun toggleReaction(target: String, msgid: String, emoji: String) =
         IrcRepository.toggleReaction(target, msgid, emoji)
     fun setTopic(channel: String, topic: String) = IrcRepository.setTopic(channel, topic)
+    fun leaveTarget(target: String) = IrcRepository.leaveTarget(target)
 
     fun requestChannelList(elist: String? = null) = IrcRepository.requestChannelList(elist)
     fun requestWhois(nick: String) = IrcRepository.requestWhois(nick)

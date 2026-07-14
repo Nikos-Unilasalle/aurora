@@ -214,6 +214,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onWhois = viewModel::requestWhois,
                 onToggleReaction = viewModel::toggleReaction,
                 onSetTopic = viewModel::setTopic,
+                onLeaveTarget = viewModel::leaveTarget,
                 onTyping = viewModel::sendTyping,
                 onErrorShown = viewModel::clearError,
                 unreadMentions = unreadMentions,
