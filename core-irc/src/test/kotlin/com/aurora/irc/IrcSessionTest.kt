@@ -65,6 +65,21 @@ class IrcSessionTest {
     }
 
     @Test
+    fun `maps a channel op MODE and flags a member refresh`() {
+        val server = ServerSocket(0)
+        scriptedServer(server, listOf(":srv 001 me :Welcome", ":op!u@h MODE #chan +o alice"))
+
+        val events = collectEvents(server.localPort)
+        server.close()
+
+        val mode = events.filterIsInstance<IrcEvent.ModeChanged>().first()
+        assertEquals("#chan", mode.channel)
+        assertEquals("+o", mode.modes)
+        assertEquals(listOf("alice"), mode.args)
+        assertTrue(mode.affectsMembers)
+    }
+
+    @Test
     fun `maps an INVITE to an Invited event`() {
         val server = ServerSocket(0)
         scriptedServer(server, listOf(":srv 001 me :Welcome", ":friend!u@h INVITE me #cool"))

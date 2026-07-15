@@ -70,6 +70,7 @@ fun ChatScreen(
     onOpenDigest: () -> Unit,
     onOpenGallery: () -> Unit,
     onWhois: (String) -> Unit,
+    onRefreshMembers: (channel: String) -> Unit,
     onToggleReaction: (target: String, msgid: String, emoji: String) -> Unit,
     onSetTopic: (channel: String, topic: String) -> Unit,
     onLeaveTarget: (target: String) -> Unit,
@@ -109,6 +110,7 @@ fun ChatScreen(
                         scope.launch { drawerState.close() }
                         onWhois(nick)
                     },
+                    onRefresh = { state.currentTarget?.let(onRefreshMembers) },
                     modifier = Modifier.fillMaxHeight(),
                 )
             }

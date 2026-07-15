@@ -108,6 +108,9 @@ class IrcSession(
 
     suspend fun whois(nick: String) = connection.sendRaw("WHOIS $nick")
 
+    /** Ask the server for a fresh member list of [channel] (replies via NAMES). */
+    suspend fun requestNames(channel: String) = connection.sendRaw("NAMES $channel")
+
     /**
      * Ask the server to replay the last [limit] messages of [target]
      * (IRCv3 draft/chathistory). Replayed PRIVMSGs flow through [events]
@@ -144,6 +147,7 @@ class IrcSession(
             "QUIT" -> emit(IrcEvent.Quit(nickOf(msg), msg.trailing, at))
             "KICK" -> emitKick(msg, at, emit)
             "INVITE" -> emitInvite(msg, at, emit)
+            "MODE" -> emitMode(msg, at, emit)
             "NICK" -> handleNick(msg, at, emit)
             "TOPIC" -> msg.trailing?.let { emit(IrcEvent.Topic(msg.params.first(), it, at)) }
             "TAGMSG" -> handleTagmsg(msg, at, emit)
@@ -275,6 +279,17 @@ class IrcSession(
         // INVITE <nick> <channel> — channel may be the last param or trailing.
         val channel = msg.params.getOrNull(1) ?: msg.trailing ?: return
         emit(IrcEvent.Invited(channel, nickOf(msg), at))
+    }
+
+    private fun emitMode(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
+        // MODE <target> <modestring> [args...]; only channel modes are surfaced.
+        val target = msg.params.getOrNull(0) ?: return
+        if (!target.startsWith("#")) return
+        val modes = msg.params.getOrNull(1) ?: return
+        val args = msg.params.drop(2)
+        // Prefix modes grant/remove op/voice/etc., so the roster must refresh.
+        val affectsMembers = modes.any { it in PREFIX_MODES }
+        emit(IrcEvent.ModeChanged(target, nickOf(msg), modes, args, affectsMembers, at))
     }
 
     private fun handleNick(msg: IrcMessage, at: Instant, emit: (IrcEvent) -> Unit) {
@@ -422,6 +437,8 @@ class IrcSession(
         const val RPL_ENDOFMOTD = "376"
         const val ERR_NICKNAMEINUSE = "433"
         const val MAX_NICK_ATTEMPTS = 5
+        // Standard PREFIX modes (op, admin, owner, halfop, voice).
+        const val PREFIX_MODES = "ovaqh"
         const val SASL_LOGGED_IN = "900"
         const val SASL_SUCCESS = "903"
         const val SASL_FAILED = "904"

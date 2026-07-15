@@ -154,6 +154,12 @@ object IrcRepository {
         scope.launch { runCatching { s.whois(nick) } }
     }
 
+    /** Pull a fresh member list for a channel (NAMES). */
+    fun refreshMembers(channel: String) {
+        val s = session ?: return
+        scope.launch { runCatching { s.requestNames(channel) } }
+    }
+
     /** Full-text search over stored history. Empty query returns nothing. */
     suspend fun searchMessages(query: String, limit: Int = 100): List<SearchResult> {
         val d = dao ?: return emptyList()
@@ -278,6 +284,7 @@ object IrcRepository {
             }
             input.startsWith("/whois ") -> requestWhois(input.removePrefix("/whois ").trim())
             input.startsWith("/topic ") -> setTopic(target, input.removePrefix("/topic ").trim())
+            input.trim() == "/names" -> if (target.startsWith("#")) refreshMembers(target)
             input.startsWith("/part") -> launchCommand(target) {
                 val ch = input.removePrefix("/part").trim().ifEmpty { target }
                 s.part(ch)
@@ -460,6 +467,13 @@ object IrcRepository {
                     _ui.value.currentTarget,
                     "${event.by} invited you to ${event.channel}",
                 )
+            }
+
+            is IrcEvent.ModeChanged -> {
+                val detail = (listOf(event.modes) + event.args).joinToString(" ")
+                appendSystem(event.channel, "${event.by} set mode $detail")
+                // Prefix modes (op/voice) change the roster — pull a fresh list.
+                if (event.affectsMembers) refreshMembers(event.channel)
             }
 
             is IrcEvent.NickChanged -> {

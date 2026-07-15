@@ -212,6 +212,7 @@ private fun AuroraApp(viewModel: ChatViewModel = viewModel()) {
                 onOpenDigest = { route = Route.DIGEST },
                 onOpenGallery = { route = Route.GALLERY },
                 onWhois = viewModel::requestWhois,
+                onRefreshMembers = viewModel::refreshMembers,
                 onToggleReaction = viewModel::toggleReaction,
                 onSetTopic = viewModel::setTopic,
                 onLeaveTarget = viewModel::leaveTarget,

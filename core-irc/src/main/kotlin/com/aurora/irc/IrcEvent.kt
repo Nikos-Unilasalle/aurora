@@ -59,6 +59,17 @@ sealed interface IrcEvent {
 
     /** We were invited to a channel. */
     data class Invited(val channel: String, val by: String, override val at: Instant) : IrcEvent
+
+    /** A channel mode changed (e.g. +o a nick, +m the channel). */
+    data class ModeChanged(
+        val channel: String,
+        val by: String,
+        val modes: String,
+        val args: List<String>,
+        /** True if any prefix mode (op/voice/…) changed, so members need a refresh. */
+        val affectsMembers: Boolean,
+        override val at: Instant,
+    ) : IrcEvent
     data class Quit(val nick: String, val reason: String?, override val at: Instant) : IrcEvent
     data class NickChanged(val from: String, val to: String, override val at: Instant) : IrcEvent
     data class Names(val channel: String, val nicks: List<String>, override val at: Instant) : IrcEvent

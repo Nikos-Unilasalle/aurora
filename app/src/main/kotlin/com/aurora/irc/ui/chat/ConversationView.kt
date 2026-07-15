@@ -415,6 +415,7 @@ private val SLASH_COMMANDS = listOf(
     SlashCommand("/msg", "message privé"),
     SlashCommand("/whois", "infos sur un pseudo"),
     SlashCommand("/topic", "définir le sujet"),
+    SlashCommand("/names", "rafraîchir les membres"),
     SlashCommand("/part", "quitter le canal"),
     SlashCommand("/quit", "se déconnecter"),
 )

@@ -43,6 +43,7 @@ class ChatViewModel : ViewModel() {
 
     fun requestChannelList(elist: String? = null) = IrcRepository.requestChannelList(elist)
     fun requestWhois(nick: String) = IrcRepository.requestWhois(nick)
+    fun refreshMembers(channel: String) = IrcRepository.refreshMembers(channel)
     fun toggleFavorite(channel: String, isFavorite: Boolean) =
         IrcRepository.toggleFavorite(channel, isFavorite)
 
